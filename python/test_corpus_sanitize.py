@@ -23,26 +23,29 @@ def _header(uid: int, subject: str, is_otp: bool, role: str = "noreply") -> Head
 
 
 class CorpusSanitizeTests(unittest.TestCase):
-    def test_sanitizer_scrubs_pii_and_preserves_code_consistency_and_style_bytes(self) -> None:
-        san = Sanitizer("salt-001", ["alice", "张三丰", "张三"])
-        subj = san.sanitize_text_segment("Your code is 482913 for alice@bank.com and alice_dev")
+    def test_sanitizer_scrubs_pii_and_preserves_structure_and_style_bytes(self) -> None:
+        san = Sanitizer("salt-001", ["alice", "张三丰", "张三", "José"])
+        subj = san.sanitize_text_segment("Your code is 482913 for alice@bank.com, alice_dev, josé")
         raw_html = (
-            "<html><head><style>.hero{font-family:'微软雅黑';font-size:28px}/* <alice@bank.com> */</style>"
-            "<script>if(a < b && email == 'alice@bank.com' && c > 0){}</script></head>"
-            "<body><!-- 注释测试 --><img alt=\"Hi 张三丰 482913\" title=\"alice@bank.com\">"
+            "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\">"
+            "<style><!-- .hero{font-family:'微软雅黑'} /* <alice@bank.com> */ --></style>"
+            "<script>for(var i=0; i < 10; i++){}</script></head>"
+            "<body><!-- 注释测试 --><img alt=\"Alice's 482913\" title=alice>"
             "<div style=\"background:url(https://bank.com/t?e=alice@bank.com);font-size:28px\">"
             "<a href=\" https://bank.com/verify?t=secret\">V</a><a href=https://bank.com/u>U</a>"
-            "Hi 张三, 482913</div></body></html>"
+            "Hi 张三丰 and 张三 and JOSÉ, 482913</div></body></html>"
         )
         clean_html = san.sanitize_html(raw_html)
-        for leaked in ("482913", "alice", "bank.com", "张三"):
+        for leaked in ("482913", "alice", "bank.com", "张三", "josé"):
             self.assertNotIn(leaked, subj.lower())
             self.assertNotIn(leaked, clean_html.lower())
-        self.assertIn("user_dev", subj)
-        self.assertIn("font-size:28px", clean_html)
         mapped = [tok for tok in subj.split() if tok.isdigit() and len(tok) == 6]
         self.assertEqual(len(mapped), 1)
-        self.assertIn(mapped[0], clean_html)
+        self.assertIn("user_dev", subj)
+        self.assertIn('<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">', clean_html)
+        self.assertIn(f'<img alt="user\'s {mapped[0]}" title=user>', clean_html)
+        self.assertIn("font-size:28px", clean_html)
+        self.assertIn(f"Hi user and user and user, {mapped[0]}", clean_html)
         self.assertEqual(html_head_style_bytes(raw_html), html_head_style_bytes(clean_html))
         self.assertEqual(
             san.sanitize_text_segment("link https://bank.com/verify?t=secret"),
@@ -53,10 +56,7 @@ class CorpusSanitizeTests(unittest.TestCase):
         headers = [
             _header(uid, f"Login code {uid}" if uid % 2 == 0 else f"Security code {uid}", True)
             for uid in range(1, 25)
-        ] + [
-            _header(uid, f"Invoice {uid}", False, role="billing")
-            for uid in range(100, 130)
-        ]
+        ] + [_header(uid, f"Invoice {uid}", False, role="billing") for uid in range(100, 130)]
         sel_otp, sel_neg, o_cap, n_cap = select_domain_capped(headers, otp_cap=10, neg_cap=15)
         self.assertEqual((len(sel_otp), len(sel_neg), o_cap, n_cap), (10, 15, 10, 15))
         self.assertEqual(len({h.subj_skeleton for h in sel_otp}), 2)

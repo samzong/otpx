@@ -45,39 +45,42 @@ OTP_SUBJECT_CUES: tuple[str, ...] = (
 
 COMMON_WORDS: frozenset[str] = frozenset(
     """
-    the and for with your from this that have has had will would could should code login signin
-    sign verify verification confirm confirmation security account email address password reset
-    access enter please below above expires expire minutes minute hours hour seconds valid never
-    share anyone request requested ignore safely received hello hi dear team thanks thank regards
-    best support help click button link browser device location time date welcome start started
-    order invoice receipt refund payment amount total subtotal billing price discount promo coupon
-    offer save percent shipping delivery tracking number status update updated error failed failure
-    alert warning notice github commit pull issue branch merge review comment diff meeting calendar
-    invite invitation google zoom teams event join end monday tuesday wednesday thursday friday
-    saturday sunday january february march april may june july august september october november
-    december jan feb mar apr jun jul aug sep oct nov dec utc gmt pst pdt est edt cst jst kst cet
-    http https www com org net io ai one two three four five six seven eight nine zero once only
-    here copy paste use using used new old more info information privacy policy terms service
-    rights reserved copyright unsubscribe manage preferences settings notification notifications
-    message sent automatically reply noreply automated continue complete process attempt passcode
-    otp pin mfa 2fa token magic activate activation auth authentication authorize authorized
-    session member workspace project organization company user name goodbye footer header view
-    online version mobile desktop app web site money credit card bank charge charged paid due
-    balance statement summary details detail item items qty quantity tax fee free plan trial
-    monthly annual renew renewal canceled cancelled pending approved success denied invalid
+    the and for with your from this that have has had will would could should code login signin sign
+    verify verification confirm confirmation security account email address password reset access enter
+    please below above expires expire minutes minute hours hour seconds valid never share anyone request
+    requested ignore safely received hello hi dear team thanks thank regards best support help click
+    button link browser device location time date welcome start started order invoice receipt refund
+    payment amount total subtotal billing price discount promo coupon offer save percent shipping
+    delivery tracking number status update updated error failed failure alert warning notice github
+    commit pull issue branch merge review comment diff meeting calendar invite invitation google zoom
+    teams event join end monday tuesday wednesday thursday friday saturday sunday january february march
+    april may june july august september october november december jan feb mar apr jun jul aug sep oct
+    nov dec utc gmt pst pdt est edt cst jst kst cet http https www com org net io ai one two three four
+    five six seven eight nine zero once only here copy paste use using used new old more info
+    information privacy policy terms service rights reserved copyright unsubscribe manage preferences
+    settings notification notifications message sent automatically reply noreply automated continue
+    complete process attempt passcode otp pin mfa 2fa token magic activate activation auth
+    authentication authorize authorized session member workspace project organization company user name
+    goodbye footer header view online version mobile desktop app web site money credit card bank charge
+    charged paid due balance statement summary details detail item items qty quantity tax fee free plan
+    trial monthly annual renew renewal canceled cancelled pending approved success denied invalid
     expired locked blocked suspicious activity unusual action required important
     """.split()
 )
 
 _URL_PAT = r"https?://[^\s<>\"')\]}]+"
 _EMAIL_PAT = r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+_TEXT_ATTR = r"(?:alt|title|content|aria-label|placeholder|summary|data-[a-z0-9_-]+)\s*=\s*"
 LINK_OR_EMAIL_RX = re.compile(rf"(?i)(?P<url>{_URL_PAT})|(?P<email>{_EMAIL_PAT})")
 TAG_SCRUB_RX = re.compile(
-    rf"(?i)(?<![A-Za-z0-9_:-])"
-    rf"(?P<prefix>(?:alt|title|content|aria-label|placeholder|summary|data-[a-z0-9_-]+)\s*=\s*(?P<q>[\"']))"
-    rf"(?P<val>[^\"']*)(?P=q)"
+    rf"(?i)(?<![A-Za-z0-9_:-])(?P<attr>{_TEXT_ATTR})"
+    rf"(?:\"(?P<dq>[^\"]*)\"|'(?P<sq>[^']*)'|(?P<uq>[^\s>\"']+))"
     rf"|(?P<mailto>mailto:[^\s<>\"')\]}}]+)|(?P<url>{_URL_PAT})|(?P<email>{_EMAIL_PAT})"
 )
+CLOSE_HIDDEN_RX = {
+    "style": re.compile(r"(?is)</style\b[^>]*>"),
+    "script": re.compile(r"(?is)</script\b[^>]*>"),
+}
 ALNUM_TOK_RX = re.compile(r"[A-Za-z0-9]{2,}")
 HEAD_STYLE_RX = re.compile(r"(?is)<(head|style)\b[^>]*>.*?</\1>")
 TAG_RE = re.compile(r"(?s)<!--.*?-->|<!--.*$|<[^>]*>")
@@ -206,7 +209,7 @@ class Sanitizer:
                     re.compile(r"(?i)(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])")
                 )
             elif not term.isascii() and len(term) >= 2:
-                self.personal_rxs.append(re.compile(re.escape(term)))
+                self.personal_rxs.append(re.compile(re.escape(term), re.IGNORECASE))
 
     def map_token(self, raw: str) -> str:
         cached = self.token_map.get(raw)
@@ -276,12 +279,14 @@ class Sanitizer:
 
     def _sanitize_tag(self, tag: str) -> str:
         def replace_part(match: re.Match[str]) -> str:
-            kind = match.lastgroup
-            if kind == "prefix":
-                return f"{match.group('prefix')}{self.sanitize_text_segment(match.group('val'))}{match.group('q')}"
-            if kind == "mailto":
+            attr = match.group("attr")
+            if attr is not None:
+                for group, quote in (("dq", '"'), ("sq", "'"), ("uq", "")):
+                    if match.group(group) is not None:
+                        return f"{attr}{quote}{self.sanitize_text_segment(match.group(group))}{quote}"
+            if match.group("mailto") is not None:
                 return "mailto:u@d-00000000.example"
-            if kind == "url":
+            if match.group("url") is not None:
                 return self.sanitize_url(match.group(0))
             return self.sanitize_email(match.group(0))
 
@@ -290,30 +295,28 @@ class Sanitizer:
     def sanitize_html(self, html_text: str) -> str:
         out: list[str] = []
         pos = 0
-        in_hidden: str | None = None
-        for match in TAG_RE.finditer(html_text):
-            chunk = html_text[pos:match.start()]
-            if chunk:
-                out.append(" " * len(chunk.encode("utf-8")) if in_hidden else self.sanitize_text_segment(chunk))
+        while pos < len(html_text):
+            match = TAG_RE.search(html_text, pos)
+            if not match:
+                out.append(self.sanitize_text_segment(html_text[pos:]))
+                break
+            if match.start() > pos:
+                out.append(self.sanitize_text_segment(html_text[pos:match.start()]))
             tag = match.group(0)
             pos = match.end()
-            name_m = re.match(r"<\s*(/?[A-Za-z0-9:_-]+)", tag)
-            tag_name = name_m.group(1).lower() if name_m else ""
-            if in_hidden is not None:
-                if tag_name == f"/{in_hidden}":
-                    in_hidden = None
-                    out.append(self._sanitize_tag(tag))
-                else:
-                    out.append(" " * len(tag.encode("utf-8")))
-                continue
             if tag.startswith("<!--"):
                 end = "-->" if (tag.endswith("-->") and len(tag) >= 7) else ""
                 out.append("<!--" + " " * max(0, len(tag.encode("utf-8")) - 4 - len(end)) + end)
                 continue
-            if tag_name in ("style", "script") and not tag.rstrip().endswith("/>"):
-                in_hidden = tag_name
             out.append(self._sanitize_tag(tag))
-        tail = html_text[pos:]
-        if tail:
-            out.append(" " * len(tail.encode("utf-8")) if in_hidden else self.sanitize_text_segment(tail))
+            name_m = re.match(r"<\s*(style|script)\b", tag, re.IGNORECASE)
+            if name_m and not tag.rstrip().endswith("/>"):
+                close_m = CLOSE_HIDDEN_RX[name_m.group(1).lower()].search(html_text, pos)
+                if close_m:
+                    out.append(" " * len(html_text[pos:close_m.start()].encode("utf-8")))
+                    out.append(self._sanitize_tag(close_m.group(0)))
+                    pos = close_m.end()
+                else:
+                    out.append(" " * len(html_text[pos:].encode("utf-8")))
+                    break
         return "".join(out)
