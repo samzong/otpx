@@ -212,3 +212,9 @@ let result = extractor.extract(
 )
 let code: String? = result.code
 ```
+
+## License
+
+This repository uses the MIT License.
+Read `LICENSE` for the full license terms covering the runtime code, training tools, and frozen weights.
+Read `bench/THIRD_PARTY_NOTICES.md` for attribution notices covering harvested upstream `OTPBench` email templates.
