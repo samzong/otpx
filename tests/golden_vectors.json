@@ -335,6 +335,132 @@
       "is_complete": true,
       "expect_candidates": ["491827"],
       "expect_code": "491827"
+    },
+    {
+      "id": "account_code_long_intro",
+      "subject": "Your Fernway Account verification code",
+      "from": "noreply@example.com",
+      "body": "Your Fernway Account verification code\n\nDear Sam,\n\nA request to add a family member was made on March 3, 2026 at 09:14:22 AM GMT.\n\nYour Fernway Account verification code is:\n\n730462\n\nEnter this code on the verification page to continue.\n\nCopyright © 2026 One Fernway Road, Springfield, CA 95099",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "730462"
+    },
+    {
+      "id": "streaming_code_uuid_footer",
+      "subject": "Streamly: Your sign-in code",
+      "from": "noreply@example.com",
+      "body": "Enter this code to sign in\n\n5817\n\nEnter the code above on your device to sign in to Streamly.\nThis code will expire in 15 minutes.\n[https://www.streamly.example/access?g=70be4a4a-870a-4a3d-9557-6683c4d19340]\n\nQuestions? Call 1-800-555-0142\n\n200 Sample Way, Springfield, CA 95032\nSRC: 41AB07_70be4a4a_en_US",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "5817"
+    },
+    {
+      "id": "grouped_code_repeated_in_url",
+      "subject": "EXAMPLE-BOX - Sign in attempt, is it you ? [604 218]",
+      "from": "noreply@example.com",
+      "body": "Hello sam,\n\nPlease use the following temporary code to confirm your identity:\n\nTemporary code: 604 218\nhttps://example-box.example/twofactor-QX7PL2-604218\n\nThe temporary code is valid for 2 hours only.",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "604218"
+    },
+    {
+      "id": "table_code_plain_text",
+      "subject": "County Benefits Portal Forgot Password Verification Code",
+      "from": "noreply@example.com",
+      "body": "| *County Benefits Portal Forgot Password Verification Code* |\n\n| Enclosed is your Benefits Portal verification code. It must be entered in order to reset your password. Your verification code is: 390174. |",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "390174"
+    },
+    {
+      "id": "alnum_code_po_box_footer",
+      "subject": "Sign in to Channel Nine",
+      "from": "noreply@example.com",
+      "body": "Here's your instant access to Channel Nine—expires in 30 minutes\n\nHERE'S YOUR\nONE TIME CODE QX7PL2 This code expires in 30 minutes.\n\nCustomer Care | PO Box 100 Springfield, CA 90099-0100",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "QX7PL2"
+    },
+    {
+      "id": "code_repeated_in_callback_url",
+      "subject": "Example Gate login code for app.example.dev",
+      "from": "noreply@example.com",
+      "body": "Your Example Gate code\n\n815530\n\nThis code expires after 10 minutes or if you request a new code.\n\nPrefer not to use the code?\nhttps://gate.example/callback?nonce=AbCdEf&code=815530&secret=XyZ",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "815530"
+    },
+    {
+      "id": "code_mid_sentence_workspace",
+      "subject": "Your Chatter security code is 274806",
+      "from": "noreply@example.com",
+      "body": "Finish signing into Chatter. Your security code is below — enter it in your browser and we'll get you signed in. 274806 This code is required to finish signing into Team 12 Springfield",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "274806"
+    },
+    {
+      "id": "subject_code_repeated_inline",
+      "subject": "519037 is your Pine Lodge code",
+      "from": "noreply@example.com",
+      "body": "Pine Lodge horizontal logo Verification Code Howdy! Here's the code you requested to log into your account on the Pine Lodge app. 519037 This code will be valid for 10 minutes",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "519037"
+    },
+    {
+      "id": "own_line_code_university",
+      "subject": "Your sign in code for Example University account",
+      "from": "noreply@example.com",
+      "body": "Use the following verification code to sign in to your Example University account.\n\n662841\n\nThis code will expire in 30 minutes.",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "662841"
+    },
+    {
+      "id": "inline_code_confidential_footer",
+      "subject": "Example Rowing Verify Identity Code",
+      "from": "noreply@example.com",
+      "body": "Your email verification code is: 208415 This email and any files transmitted with it are confidential and intended solely for the use of the individual",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "208415"
+    },
+    {
+      "id": "code_then_invisible_padding",
+      "subject": "Sign in to Cart",
+      "from": "noreply@example.com",
+      "body": "937150 is your Cart verification code ͏ ﻿͏ ﻿͏ ﻿͏ ﻿͏ ﻿͏ ﻿",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "937150"
+    },
+    {
+      "id": "subject_only_code_with_body_text",
+      "subject": "Your secure verification code is 446092",
+      "from": "noreply@example.com",
+      "body": "One-time code to sign into your account.",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "446092"
+    },
+    {
+      "id": "inline_code_dear_user",
+      "subject": "Mailhost Verification Code",
+      "from": "noreply@example.com",
+      "body": "Mailhost Verification Code Dear Mailhost User, We received a request to access your Mailhost Account sam@example.com through your email address. Your Mailhost verification code is: 581926 If you did not request this",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "581926"
+    },
+    {
+      "id": "eight_digit_sudo_code",
+      "subject": "[Forge] Sudo email verification code",
+      "from": "noreply@example.com",
+      "body": "Please verify your identity, sam Here is your Forge sudo authentication code: 70418826 This code is valid for 15 minutes and can only be used once.",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "70418826"
     }
   ]
 }

@@ -9,7 +9,7 @@ When confidence is low, a candidate sits at a truncation boundary, or multiple c
 | Model binary | 36,132 B (35.29 KB) | Frozen `mlp12` in `artifacts/otpx.bin` |
 | Unseen-domain 5-fold CV | 0 / 5,755 neg FP, 100.00% P@2%, 94.71% Rec | 1,083 labeled sender domains (`real_v2_verified`) |
 | Held-out `OTPBench` (`6,000`) | 91.40% norm P@2% vs 1.89% regex / 3.07% heuristic | 4 unseen open-source repos across 30 languages |
-| Latency and parity | 84.04 µs Rust `p99`, 62.71 µs Swift 6 `p99` | `#![no_std]` Rust, Swift 6, WASM `34/34` bit-exact |
+| Latency and parity | 84.04 µs Rust `p99`, 62.71 µs Swift 6 `p99` | `#![no_std]` Rust, Swift 6, WASM `48/48` bit-exact |
 
 ## Overview
 
@@ -17,7 +17,7 @@ The Rust crate `crates/otpx-core` is the single source of truth for scanning, ma
 It builds with `#![no_std]` and zero external dependencies.
 It exports a C ABI (`cdylib` and `staticlib`) alongside a separate WebAssembly crate (`crates/otpx-wasm`).
 The Swift 6 package in `Package.swift` and `swift/Sources/OTPX` implements the same algorithm with zero external dependencies for direct embedding in macOS and iOS mail clients.
-All three runtimes match bit for bit on all 34 test cases in `tests/golden_vectors.json`.
+All three runtimes match bit for bit on all 48 test cases in `tests/golden_vectors.json`.
 
 The canonical model file is `artifacts/otpx.bin` (36,132 bytes, or 35.29 KB).
 Version 2 of the binary format stores a 512-byte Bloom filter and 32,768 `Int8` signed FNV-1a hash weights.
@@ -101,7 +101,7 @@ The repository contains these top-level directories:
 - `python`: Bloom filter builder, 16-language counterfactual data generator, and leak-free out-of-fold trainer (`python/train.py`).
 - `bench`: License-clean 30-language `OTPBench` dataset generator, templates, and evaluation scripts.
 - `docs`: Model training playbook (`docs/TRAINING.md`) and feature, FFI, and binary specification (`docs/SPECIFICATION.md`).
-- `tests`: Cross-language contract suite (`tests/golden_vectors.json`, 34 cases).
+- `tests`: Cross-language contract suite (`tests/golden_vectors.json`, 48 cases).
 - `contracts`: Generated Rust reference predictions (`contracts/rust_reference.json`).
 - `artifacts`: Canonical frozen model binary (`artifacts/otpx.bin`). Local `.summary.json` diagnostics stay ignored in `.gitignore`.
 

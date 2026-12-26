@@ -13,7 +13,7 @@ Any candidate model that breaks one of these budgets is ineligible for release:
 - Binary model size: `artifacts/otpx.bin` must stay under 50 KB (the frozen `mlp12` model is 36,132 bytes, or 35.29 KB).
 - Release latency: both Rust (`otpx-cli bench 20000`) and pure Swift 6 (`swift test -c release`) must keep `p99` below 100 microseconds.
 - Zero runtime dependencies: `crates/otpx-core` builds with `#![no_std]`, and `swift/Sources/OTPX` uses only the Swift standard library and `Foundation`.
-- Bit-exact cross-language parity: Rust, Swift 6, and WebAssembly must return identical predictions and scores across all 34 cases in `tests/golden_vectors.json`.
+- Bit-exact cross-language parity: Rust, Swift 6, and WebAssembly must return identical predictions and scores across all 48 cases in `tests/golden_vectors.json`.
 
 Training enforces zero train-serve skew by design.
 Python never re-implements HTML cleaning, text masking, candidate generation, or FNV-1a feature hashing.
