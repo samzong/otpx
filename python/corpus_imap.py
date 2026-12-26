@@ -14,7 +14,7 @@ import subprocess
 import time
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -30,8 +30,8 @@ class AccountCreds:
     email: str
     host: str
     port: int
-    password: str | None
-    access_token: str | None
+    password: str | None = field(repr=False)
+    access_token: str | None = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -59,16 +59,13 @@ def _decode_header_fallback(raw: str) -> str:
 def parse_headers(raw_bytes: bytes) -> tuple[str, str]:
     msg = email.message_from_bytes(raw_bytes, policy=email.policy.default)
     values: list[str] = []
-    for field in ("Subject", "From"):
-        val = msg.get(field)
-        if val is None:
-            values.append("")
-            continue
+    for field_name in ("Subject", "From"):
         try:
-            values.append(str(val).strip())
+            val = msg.get(field_name)
+            values.append("" if val is None else str(val).strip())
         except Exception:
             raw_msg = email.message_from_bytes(raw_bytes)
-            values.append(_decode_header_fallback(str(raw_msg.get(field, ""))).strip())
+            values.append(_decode_header_fallback(str(raw_msg.get(field_name, ""))).strip())
     return values[0], values[1]
 
 
@@ -130,9 +127,13 @@ def decode_body(raw: bytes, encoding: str, charset: str) -> tuple[str, bool]:
     except Exception:
         data = raw
         ok = False
+    codec = charset or "utf-8"
     try:
-        text = data.decode(charset or "utf-8", errors="strict")
-    except (LookupError, UnicodeDecodeError):
+        text = data.decode(codec, errors="strict")
+    except UnicodeDecodeError:
+        text = data.decode(codec, errors="replace")
+        ok = False
+    except (LookupError, ValueError):
         text = data.decode("utf-8", errors="replace")
         ok = False
     return text, ok
@@ -154,13 +155,14 @@ def load_mailbell_accounts(filter_accounts: set[str]) -> list[AccountCreds]:
         client_secret = str(app_plist.get("MailbellGoogleClientSecret") or "")
     if not client_id:
         raise RuntimeError("Missing Mailbell Google OAuth client ID")
+    normalized_filter = {addr.lower() for addr in filter_accounts}
     creds: list[AccountCreds] = []
     for entry in acc_list:
         email_addr = str(entry.get("email") or "")
         account_id = str(entry.get("id") or "")
         if not email_addr or not account_id:
             continue
-        if filter_accounts and email_addr.lower() not in filter_accounts:
+        if normalized_filter and email_addr.lower() not in normalized_filter:
             continue
         kc_account = f"mailbell.account.{account_id}.gmail.session"
         raw_secret = subprocess.check_output(
@@ -196,6 +198,16 @@ def find_all_mailbox(boxes: list[Any] | None) -> str:
     if not boxes:
         return "INBOX"
     for row in boxes:
+        if isinstance(row, tuple) and len(row) >= 2:
+            head = row[0].decode("utf-8", errors="replace") if isinstance(row[0], bytes) else str(row[0])
+            literal = row[1].decode("utf-8", errors="replace") if isinstance(row[1], bytes) else str(row[1])
+            match = LIST_LINE_RE.match(head.strip())
+            if not match:
+                continue
+            flags = {flag.lower() for flag in match.group(1).split()}
+            if "\\all" in flags and "\\noselect" not in flags:
+                return literal
+            continue
         text = row.decode("utf-8", errors="replace") if isinstance(row, bytes) else str(row)
         match = LIST_LINE_RE.match(text.strip())
         if not match:
@@ -214,7 +226,7 @@ def open_readonly_imap(cred: AccountCreds, imap_cls: Any = imaplib.IMAP4_SSL) ->
     try:
         if cred.access_token:
             auth = f"user={cred.email}\x01auth=Bearer {cred.access_token}\x01\x01".encode("utf-8")
-            imap.authenticate("XOAUTH2", lambda _: auth)
+            imap.authenticate("XOAUTH2", lambda challenge: b"" if challenge else auth)
         elif cred.password:
             imap.login(cred.email, cred.password)
         else:
@@ -233,5 +245,9 @@ def open_readonly_imap(cred: AccountCreds, imap_cls: Any = imaplib.IMAP4_SSL) ->
         try:
             imap.logout()
         except Exception:
-            pass
+            if hasattr(imap, "shutdown"):
+                try:
+                    imap.shutdown()
+                except Exception:
+                    pass
         raise
