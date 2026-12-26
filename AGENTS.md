@@ -53,16 +53,16 @@ The maintainer mints canonical `artifacts/otpx.bin` and `OTPXWeights.swift` rele
 ## Maintainer cold-start runbook
 
 This section records the local private-corpus layout so the maintainer can resume work after months away.
-The private holdout vault and Gmail IMAP collector live outside the repository at `~/.local/share/otpx-corpus/` (mode `0700`).
-Three artifacts in that directory produce the audited real-inbox benchmark:
+The private holdout vault lives outside this repository at `~/.local/share/otpx-corpus/` (mode `0700`) and syncs with the private `samzong/otpx-corpus` repository.
+Three scripts and snapshot artifacts produce the audited real-inbox benchmark:
 
-- `collector/collect.swift` reads Mailbell Gmail OAuth tokens from macOS Keychain via read-only IMAP `EXAMINE` and `BODY.PEEK`.
-- `sanitized_corpus.jsonl` stores domain-capped raw text and HTML parts (up to 10 suspect OTP and 15 negative mails per domain).
-- `audit_labels_v2.py` filters ambiguous mail and writes `real_labeled_v2_verified.jsonl` (`170` positives and `5,755` negatives across `1,083` domains).
+- `python/corpus_collect.py` reads Mailbell Gmail OAuth tokens from macOS Keychain or standard IMAP environment variables through read-only `EXAMINE` and `BODY.PEEK`.
+- `python/corpus_label.py label` filters ambiguous mail from `sanitized_corpus.jsonl` and writes `real_labeled_v2_verified.jsonl` (`170` positives and `5,755` negatives across `1,083` domains).
+- `python/corpus_label.py eval` evaluates `artifacts/otpx.bin` against a labeled JSONL file without printing email text.
 
-`collector/collect` performs a full mailbox rescan and overwrites `sanitized_corpus.jsonl` in place.
-Before you refresh the private corpus, copy `sanitized_corpus.jsonl` and `real_labeled_v2_verified.jsonl` to a versioned backup snapshot.
-Keep `~/.local/share/otpx-corpus/` backed up on encrypted storage because that directory is not a Git repository.
+Both `corpus_collect.py` and `corpus_label.py label` refuse to overwrite an existing output file unless you pass `--overwrite`.
+To restore the vault on a new machine, clone `samzong/otpx-corpus` to `~/.local/share/otpx-corpus` and run `make unpack`.
+Before you refresh the corpus, run `make pack SNAPSHOT=vN` to save a new `zstd` snapshot and SHA-256 manifest.
 If the private vault is unavailable, `python/train.py` still trains a working open-data model from synthetic and `OTPBench` data.
 
 To expand `OTPBench`, register permissive upstream repositories in `bench/scripts/harvest_upstream.py`, `bench/scripts/upstream_shells.py`, and `bench/scripts/build_dataset.py`.
