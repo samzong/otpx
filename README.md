@@ -101,7 +101,7 @@ The repository contains these top-level directories:
 - `python`: Bloom filter builder, 16-language counterfactual data generator, and leak-free out-of-fold trainer (`python/train.py`).
 - `bench`: License-clean 30-language `OTPBench` dataset generator, templates, and evaluation scripts.
 - `docs`: Model training playbook (`docs/TRAINING.md`) and feature, FFI, and binary specification (`docs/SPECIFICATION.md`).
-- `tests`: Cross-language contract suite (`tests/golden_vectors.json`, 34 cases).
+- `tests`: Cross-language contract suite (`tests/golden_vectors.json`, 48 cases).
 - `contracts`: Generated Rust reference predictions (`contracts/rust_reference.json`).
 - `artifacts`: Canonical frozen model binary (`artifacts/otpx.bin`). Local `.summary.json` diagnostics stay ignored in `.gitignore`.
 

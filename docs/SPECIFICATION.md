@@ -1,7 +1,7 @@
 # Feature, C FFI, and Binary Format Specification
 
 This document specifies the exact runtime and training contracts shared by Rust (`crates/otpx-core`), Swift 6 (`swift/Sources/OTPX`), WebAssembly (`crates/otpx-wasm`), and Python (`python/train_ffi.py`).
-Every constant, feature index, hash salt, and byte offset below is enforced by the 34-case bit-exact test suite in `tests/golden_vectors.json`.
+Every constant, feature index, hash salt, and byte offset below is enforced by the 48-case bit-exact test suite in `tests/golden_vectors.json`.
 Read `docs/TRAINING.md` for the training pipeline, data schemas, and release workflow.
 
 ## C FFI feature extraction pipeline

@@ -5,6 +5,9 @@ import json
 import random
 from pathlib import Path
 
+from syn_confusers import (
+    CONFUSER_NEG_CATS, CONFUSER_NEG_WEIGHTS, build_confuser_negative, make_confuser_positive,
+)
 from syn_helpers import (
     BRANDS, HOLDOUT_NEG_FAMILIES, HOLDOUT_POS_FAMILIES, Sample,
     make_noise, rand_digits,
@@ -35,6 +38,8 @@ def make_negative(rng: random.Random, idx: int) -> Sample:
         4, 6, 5, 4,
         12, 6, 6,
     ]
+    cats += CONFUSER_NEG_CATS
+    weights += CONFUSER_NEG_WEIGHTS
     cat = rng.choices(cats, weights=weights)[0]
     y = rng.randint(2024, 2027)
     d4 = rand_digits(rng, 4, False)
@@ -51,7 +56,10 @@ def make_negative(rng: random.Random, idx: int) -> Sample:
     lang = rng.choices(["en", "zh_cn", "ja", "es", "fr", "de", "pt", "ko"], weights=[55, 13, 6, 8, 5, 5, 4, 4])[0]
     sender = f"no-reply@{dom}"
 
-    res = build_negative_a(rng, cat, brand, dom, y, d4, d5, d6, d6b, d8, amt, pct, ts, footer, is_html, is_complete, lang, sender)
+    if cat in CONFUSER_NEG_CATS:
+        res = build_confuser_negative(rng, cat, brand, dom, d4, d6, ts, is_html, sender)
+    else:
+        res = build_negative_a(rng, cat, brand, dom, y, d4, d5, d6, d6b, d8, amt, pct, ts, footer, is_html, is_complete, lang, sender)
     if res is None:
         res = build_negative_b(rng, cat, brand, dom, y, d4, d5, d6, d6b, d8, amt, pct, ts, footer, is_html, is_complete, lang, sender)
     fam, sender, subj, body, is_html, is_complete = res
@@ -66,7 +74,7 @@ def generate_dataset(n_pos: int = 4200, n_neg: int = 8400, seed: int = 2026) -> 
     rng = random.Random(seed)
     items: list[Sample] = []
     for i in range(n_pos):
-        items.append(make_positive(rng, i))
+        items.append(make_confuser_positive(rng, i) if rng.random() < 0.11 else make_positive(rng, i))
     for i in range(n_neg):
         items.append(make_negative(rng, i))
     rng.shuffle(items)
