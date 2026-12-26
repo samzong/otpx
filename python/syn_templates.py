@@ -1,0 +1,108 @@
+from __future__ import annotations
+
+POS_TEMPLATES: dict[str, list[tuple[str, str, str, str]]] = {
+    "en": [
+        ("en_f01", "{brand} verification code", "Use the following verification code to finish signing in:", "This code expires in {m} minutes. Do not share it."),
+        ("en_f02", "Your login code is {shown}", "Enter this login code to access your {brand} account:", "If you did not request this, safely ignore it."),
+        ("en_f03", "{shown} is your {brand} security code", "Your one-time security code is below:", "Expires in {m} minutes."),
+        ("en_f04", "Sign in to {brand}", "Copy and paste this temporary passcode:", "For your safety, never forward this passcode."),
+        ("en_f05", "Confirm your identity", "Please enter the 2FA authentication code to continue:", "Code valid for {m} minutes."),
+        ("en_f06", "One-time passcode for {brand}", "Here is your single-use access code:", "Ignore this email if you didn't start this."),
+        ("en_f07", "[{brand}] Security verification", "G-{gold} is your verification code.", "Valid for {m} minutes."),
+        ("en_f08", "Action required: verify login", "To complete sign-in, type this confirmation code:", "Request received from a web browser."),
+        ("en_f09", "Your {brand} auth code", "Someone tried to sign in. Confirm with this code:", "Expires shortly."),
+        ("en_f10", "Verify your email address", "Your login code is below. It will only be valid for the next {m} minutes. Please do not share it with anyone:", "Enter it on the verification screen."),
+        ("en_f11", "Your {brand} sign-in code", "Use this code to log in from your new device:", "It can only be used once within {m} minutes."),
+        ("en_f12", "Temporary {brand} PIN", "Here is the PIN we generated for your login:", "If this wasn't you, reset your password."),
+        ("en_f13", "Two-step check for {brand}", "Type these characters to authorize this session:", "Do not read this aloud to anyone."),
+        ("en_f14", "Confirm new browser", "Authorize your browser by pasting this key:", "The key stops working in {m} minutes."),
+        ("en_f19", "Backup sign-in", "Your backup sign-in code is:", "Keep the leading zeros. Valid for {m} minutes."),
+        ("en_f15", "{brand}: {shown}", "Enter it in the app to finish setting up your device.", "No further action is needed if you cancel."),
+        ("en_f16", "Quick login token", "Paste the token shown below into the prompt:", "Valid for the next {m} minutes."),
+        ("en_f17", "Your single-use code", "{shown} will sign you in to {brand}.", "Keep this message confidential."),
+        ("en_f18", "Email challenge", "Complete the challenge with this short code:", "You requested access moments ago."),
+    ],
+    "zh_cn": [
+        ("zh_f01", "{brand} 验证码", "您的登录验证码是：", "请在 {m} 分钟内输入，切勿泄露给他人。"),
+        ("zh_f02", "您的验证码为 {shown}", "您正在进行安全验证，本次一次性动态码如下：", "如非本人操作，请忽略此邮件。"),
+        ("zh_f03", "登录确认码", "请输入以下校验码以完成登录：", "有效期 {m} 分钟。"),
+        ("zh_f04", "【{brand}】安全验证码", "本次操作的安全码：", "请勿向任何人提供此验证码。"),
+        ("zh_f06", "身份验证代码", "正在验证您的邮箱，请在页面输入下方代码：", "此代码将在 {m} 分钟后失效。"),
+        ("zh_f07", "单次口令通知", "本次登录的动态口令如下，请在{m}分钟内填入：", "如非您本人发起，请修改密码。"),
+        ("zh_f08", "账户安全核验", "请在客户端填写下方数字完成核验：", "{m} 分钟内有效，请勿转发。"),
+        ("zh_f10", "【{brand}】登录验证通知", "尊敬的用户，您本次操作的验证码为{shown}，请在{m}分钟内完成验证，切勿告知他人。", "客服热线 400-880-{d4} · 工单 {d6n} · 邮编 {zip5}"),
+        ("zh_f11", "安全校验提醒", "验证码：{shown}。您正在登录{brand}账户，如非本人操作请忽略本邮件。有效期{m}分钟。", "版权所有 {brand} 编号 {d6n} 地址某路 {d4} 号"),
+    ],
+    "zh_tw": [
+        ("zhtw_f01", "動態驗證碼通知", "您的動態驗證碼為：", "請於 {m} 分鐘內完成驗證。"),
+        ("zhtw_f02", "{brand} 驗證碼：{shown}", "您正在綁定新裝置，請輸入此組安全驗證碼：", "逾期將自動失效，請勿轉發。"),
+        ("zhtw_f03", "登入安全核驗", "請在登入頁面輸入以下一次性驗證碼：", "此組代碼將於 {m} 分鐘後失效。"),
+    ],
+    "ja": [
+        ("ja_f01", "{brand} 認証コード", "以下の認証コードを入力してください：", "有効期限は {m} 分です。他人に教えないでください。"),
+        ("ja_f02", "確認コード: {shown}", "サインインを完了するためのワンタイムコード：", "心当たりがない場合は破棄してください。"),
+        ("ja_f03", "セキュリティコードのお知らせ", "ログイン用確認コードは次の通りです：", "{m} 分間有効です。"),
+        ("ja_f04", "本人確認パスコード", "次のワンタイムパスワードを入力画面に貼り付けてください：", "第三者に共有しないでください。"),
+        ("ja_f05", "ログイン確認", "新しい端末からのアクセスを許可するコード：", "有効期間は {m} 分間です。"),
+    ],
+    "ko": [
+        ("ko_f01", "[{brand}] 인증번호", "로그인을 완료하려면 아래 인증번호를 입력하세요:", "이 코드는 {m}분 후 만료됩니다."),
+        ("ko_f02", "보안 코드 {shown}", "일회용 본인 확인 코드입니다:", "본인이 요청하지 않았다면 무시하세요."),
+        ("ko_f03", "이메일 인증 코드", "아래 확인 코드를 입력해 주세요:", "절대 타인과 공유하지 마세요."),
+        ("ko_f04", "일회용 로그인 패스코드", "계정 확인을 위해 다음 번호를 입력하세요:", "{m}분 이내에 만료됩니다."),
+    ],
+    "de": [
+        ("de_f01", "Ihr {brand} Bestätigungscode", "Bitte geben Sie folgenden einmaligen Code ein:", "Der Code ist {m} Minuten gültig."),
+        ("de_f02", "Sicherheitscode: {shown}", "Verwenden Sie diesen Anmeldecode:", "Wenn Sie das nicht waren, ignorieren Sie diese E-Mail."),
+        ("de_f03", "Einmalcode für die Anmeldung", "Geben Sie diesen Zugangscode ein:", "Gültig für {m} Minuten."),
+        ("de_f04", "Anmeldebestätigung", "Geben Sie das folgende Einmalpasswort im Formular ein:", "Dieser Code läuft in {m} Minuten ab."),
+    ],
+    "fr": [
+        ("fr_f01", "Votre code de vérification {brand}", "Saisissez le code unique ci-dessous :", "Ce code expire dans {m} minutes."),
+        ("fr_f02", "Code de connexion : {shown}", "Utilisez ce code de sécurité pour vous connecter :", "Ne le partagez avec personne."),
+        ("fr_f03", "Validation de votre accès", "Voici votre code temporaire à usage unique :", "Valable pendant {m} minutes."),
+        ("fr_f04", "Code à usage unique {brand}", "Recopiez ce code à usage unique pour confirmer :", "Expire dans {m} minutes."),
+    ],
+    "es": [
+        ("es_f01", "Tu código de verificación de {brand}", "Introduce este código de un solo uso para iniciar sesión:", "El código caduca en {m} minutos."),
+        ("es_f02", "Código de seguridad: {shown}", "Usa este código de verificación para confirmar tu cuenta:", "Ignora este mensaje si no lo solicitaste."),
+        ("es_f03", "Clave temporal de acceso", "Copia este código de confirmación de inicio de sesión:", "Caduca en {m} minutos."),
+        ("es_f04", "Confirmación de inicio", "Usa esta clave de un solo uso:", "Respeta las mayúsculas. Caduca en {m} minutos."),
+    ],
+    "pt": [
+        ("pt_f01", "Seu código de verificação {brand}", "Digite o código de uso único abaixo:", "Este código expira em {m} minutos."),
+        ("pt_f02", "Código de acesso: {shown}", "Use este código para confirmar sua conta:", "Não compartilhe este código."),
+        ("pt_f03", "Validação em duas etapas", "Informe o código temporário para entrar:", "Válido por {m} minutos."),
+        ("pt_f04", "Código único {brand}", "Digite este código de uso único para continuar:", "Não compartilhe com ninguém."),
+    ],
+    "it": [
+        ("it_f01", "Il tuo codice di verifica {brand}", "Inserisci questo codice di verifica monouso per accedere:", "Il codice scade tra {m} minuti."),
+        ("it_f02", "Codice di sicurezza: {shown}", "Usa questo codice temporaneo per confermare l'accesso:", "Non condividerlo con nessuno."),
+        ("it_f03", "Verifica dell'account {brand}", "Digita il seguente codice di accesso:", "Valido per {m} minuti."),
+    ],
+    "ru": [
+        ("ru_f01", "Код подтверждения {brand}", "Введите этот одноразовый код подтверждения для входа:", "Код действителен {m} минут."),
+        ("ru_f02", "Код безопасности: {shown}", "Используйте этот код для подтверждения входа в аккаунт:", "Никому не сообщайте этот код."),
+        ("ru_f03", "Одноразовый код входа", "Ваш временный код доступа:", "Срок действия {m} минут."),
+    ],
+    "ar": [
+        ("ar_f01", "رمز التحقق من {brand}", "استخدم رمز التحقق التالي لتسجيل الدخول:", "ينتهي هذا الرمز خلال {m} دقائق."),
+        ("ar_f02", "رمز الأمان: {shown}", "أدخل رمز التأكيد لمرة واحدة لإكمال الدخول:", "لا تشارك هذا الرمز مع أي شخص."),
+    ],
+    "hi": [
+        ("hi_f01", "{brand} सत्यापन कोड", "साइन इन पूरा करने के लिए यह वन-टाइम सत्यापन कोड दर्ज करें:", "यह कोड {m} मिनट में समाप्त हो जाएगा।"),
+        ("hi_f02", "आपका लॉगिन कोड: {shown}", "अपने खाते की पुष्टि के लिए नीचे दिया गया सुरक्षा कोड उपयोग करें:", "इसे किसी के साथ साझा न करें।"),
+    ],
+    "id": [
+        ("id_f01", "Kode verifikasi {brand}", "Masukkan kode verifikasi sekali pakai berikut untuk masuk:", "Kode ini berlaku selama {m} menit."),
+        ("id_f02", "Kode keamanan: {shown}", "Gunakan kode login ini untuk memverifikasi akun Anda:", "Jangan bagikan kode ini kepada siapa pun."),
+    ],
+    "vi": [
+        ("vi_f01", "Mã xác minh {brand}", "Nhập mã xác minh dùng một lần sau để đăng nhập:", "Mã có hiệu lực trong {m} phút."),
+        ("vi_f02", "Mã bảo mật: {shown}", "Sử dụng mã đăng nhập này để xác nhận tài khoản của bạn:", "Không chia sẻ mã này với bất kỳ ai."),
+    ],
+    "tr": [
+        ("tr_f01", "{brand} doğrulama kodu", "Oturum açmayı tamamlamak için tek kullanımlık doğrulama kodunu girin:", "Bu kod {m} dakika içinde geçerliliğini yitirir."),
+        ("tr_f02", "Güvenlik kodunuz: {shown}", "Hesabınızı doğrulamak için bu giriş kodunu kullanın:", "Bu kodu kimseyle paylaşmayın."),
+    ],
+}

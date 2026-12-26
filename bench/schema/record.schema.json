@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/samzong/otpx/bench/schema/record.schema.json",
+  "title": "OTPBench Record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "split",
+    "source_project",
+    "source_category",
+    "source_license",
+    "source_template",
+    "skeleton_id",
+    "twin_group_id",
+    "label",
+    "trap_category",
+    "language",
+    "translation_source",
+    "code_kind",
+    "gold_code",
+    "subject",
+    "from",
+    "body",
+    "is_html",
+    "wire_features",
+    "truncation"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^otpbench-[0-9]{6}$"
+    },
+    "split": {
+      "type": "string",
+      "enum": ["train", "dev", "test"]
+    },
+    "source_project": {
+      "type": "string",
+      "minLength": 3
+    },
+    "source_category": {
+      "type": "string",
+      "enum": ["auth_iam", "transactional_layout"]
+    },
+    "source_license": {
+      "type": "string",
+      "enum": ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "CC0-1.0"]
+    },
+    "source_template": {
+      "type": "string",
+      "minLength": 1
+    },
+    "skeleton_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "twin_group_id": {
+      "type": "string",
+      "minLength": 4
+    },
+    "label": {
+      "type": "string",
+      "enum": ["positive", "negative"]
+    },
+    "trap_category": {
+      "type": ["string", "null"],
+      "enum": [
+        "magic_link_only",
+        "negated_security_alert",
+        "meeting_passcode",
+        "commerce_billing_refund",
+        "dev_ci_diff_log",
+        "marketing_promo_newsletter",
+        null
+      ]
+    },
+    "language": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 16
+    },
+    "translation_source": {
+      "type": "string",
+      "enum": ["upstream_human", "curated_native_supplement"]
+    },
+    "code_kind": {
+      "type": ["string", "null"],
+      "enum": [
+        "digits_6",
+        "digits_4",
+        "digits_5_7_8",
+        "grouped",
+        "upper_alnum",
+        "mixed_alpha_alnum",
+        null
+      ]
+    },
+    "gold_code": {
+      "type": ["string", "null"],
+      "minLength": 4,
+      "maxLength": 12
+    },
+    "subject": {
+      "type": "string"
+    },
+    "from": {
+      "type": "string",
+      "minLength": 3
+    },
+    "body": {
+      "type": "string",
+      "minLength": 1
+    },
+    "is_html": {
+      "type": "boolean"
+    },
+    "wire_features": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "has_head_style_css",
+        "style_css_bytes",
+        "has_mso_xml",
+        "has_zero_width_preheader",
+        "has_tracking_url",
+        "has_company_footer",
+        "has_quoted_thread",
+        "has_dev_code_block"
+      ],
+      "properties": {
+        "has_head_style_css": { "type": "boolean" },
+        "style_css_bytes": { "type": "integer", "minimum": 0 },
+        "has_mso_xml": { "type": "boolean" },
+        "has_zero_width_preheader": { "type": "boolean" },
+        "has_tracking_url": { "type": "boolean" },
+        "has_company_footer": { "type": "boolean" },
+        "has_quoted_thread": { "type": "boolean" },
+        "has_dev_code_block": { "type": "boolean" }
+      }
+    },
+    "truncation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "body_bytes",
+        "gold_first_byte",
+        "imap_4k_visible",
+        "imap_16k_visible"
+      ],
+      "properties": {
+        "body_bytes": { "type": "integer", "minimum": 1 },
+        "gold_first_byte": { "type": ["integer", "null"], "minimum": 0 },
+        "imap_4k_visible": { "type": ["boolean", "null"] },
+        "imap_16k_visible": { "type": ["boolean", "null"] }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "label": { "const": "positive" } } },
+      "then": {
+        "properties": {
+          "gold_code": { "type": "string" },
+          "code_kind": { "type": "string" },
+          "trap_category": { "type": "null" },
+          "truncation": {
+            "properties": {
+              "gold_first_byte": { "type": "integer" },
+              "imap_4k_visible": { "type": "boolean" },
+              "imap_16k_visible": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "label": { "const": "negative" } } },
+      "then": {
+        "properties": {
+          "gold_code": { "type": "null" },
+          "code_kind": { "type": "null" },
+          "trap_category": { "type": "string" },
+          "truncation": {
+            "properties": {
+              "gold_first_byte": { "type": "null" },
+              "imap_4k_visible": { "type": "null" },
+              "imap_16k_visible": { "type": "null" }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,194 @@
+# Model Training and Maintenance Guide
+
+This guide explains how to retrain, evaluate, extend, and release models for `otpx`.
+It targets machine learning engineers who inherit this repository without prior project context or private inbox access.
+Read `docs/SPECIFICATION.md` alongside this guide for exact C FFI signatures, hash channel rules, the 56-feature table, and the `OTPX` Version 2 binary layout.
+
+## System contracts and budgets
+
+`otpx` is a selective one-time password (OTP) span ranker embedded across Rust, Swift 6, and WebAssembly.
+Three hard production budgets constrain every model architecture and feature change.
+Any candidate model that breaks one of these budgets is ineligible for release:
+
+- Binary model size: `artifacts/otpx.bin` must stay under 50 KB (the frozen `mlp12` model is 36,132 bytes, or 35.29 KB).
+- Release latency: both Rust (`otpx-cli bench 20000`) and pure Swift 6 (`swift test -c release`) must keep `p99` below 100 microseconds.
+- Zero runtime dependencies: `crates/otpx-core` builds with `#![no_std]`, and `swift/Sources/OTPX` uses only the Swift standard library and `Foundation`.
+- Bit-exact cross-language parity: Rust, Swift 6, and WebAssembly must return identical predictions and scores across all 34 cases in `tests/golden_vectors.json`.
+
+Training enforces zero train-serve skew by design.
+Python never re-implements HTML cleaning, text masking, candidate generation, or FNV-1a feature hashing.
+Instead, `python/train_ffi.py` loads the compiled Rust shared library (`target/release/libotpx_core.dylib`) through `ctypes` and reads exact serving features.
+
+Real inbox data stays outside this repository at all times.
+Keep private email corpora in a local folder with mode `0700`, outside the Git worktree.
+Never copy raw email text, sender domains, personal addresses, or real verification codes into Git, fixtures, or summary JSON files.
+
+## Training data sources and JSONL schemas
+
+The training pipeline combines three isolated document sources so models generalize across unseen senders, templates, and languages.
+Each source carries a `group` identifier that controls strict group-disjoint splits during cross-validation and out-of-fold stacking.
+You can train an open-data-only model from the first two sources without private mail.
+
+### Synthetic counterfactual generator
+
+The modules `python/generate_synthetic.py`, `python/syn_helpers.py`, `python/syn_templates.py`, `python/syn_positive.py`, `python/syn_negative_a.py`, and `python/syn_negative_b.py` build deterministic multilingual emails using seed `2026`.
+The default command generates 6,800 positive and 13,200 negative counterfactual examples across 16 languages.
+Two family sets (`HOLDOUT_POS_FAMILIES` and `HOLDOUT_NEG_FAMILIES`) stay excluded from training and feed the `unseen_fam` generalization split.
+
+### OTPBench open-source training split
+
+The `bench/` directory generates `OTPBench`, a 24,000-record corpus across 30 languages and 17 permissive repositories.
+Git tracks the generator scripts and templates in `bench/`, and Git ignores the generated JSONL files (`bench/data/*.jsonl`).
+Run `uv run python bench/scripts/build_dataset.py` from the repository root to rebuild `train.jsonl` (14,400 rows), `dev.jsonl` (3,600 rows), and `test.jsonl` (6,000 rows).
+
+The loader `load_otpbench_train` in `python/train_ffi.py` accepts only a file named `train.jsonl`.
+If you pass `dev.jsonl` or `test.jsonl` to `--otpbench-train`, the script raises `ValueError` to prevent benchmark leakage.
+The loader strips hyphens and spaces from grouped `gold_code` strings, prefixes groups with `otpbench_<source_project>`, and applies a `0.25` sample weight during training.
+
+### Optional private inbox JSONL schema
+
+Pass sanitized private inbox files through `--real-verified` (audited ground truth) and optionally `--real-raw` (heuristic labels for comparison CV).
+Deduplicate private inbox dumps by sender domain before training, capping each sender domain to at most 10 positive and 15 negative emails across distinct subjects.
+Without per-domain caps, high-volume senders distort both hash weights and prior-calibrated abstention thresholds.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | Anonymized unique document identifier |
+| `group` | `string` | Hashed sender domain used for domain-disjoint `GroupKFold` |
+| `family` | `string` | Template or collector bucket label |
+| `split_label` | `string` | Either `"pos"` or `"neg"` (other values are skipped) |
+| `subject` | `string` | Sanitized email subject line |
+| `from` | `string` | Sanitized sender header keeping role tokens such as `noreply` or `billing` |
+| `body` | `string` | Sanitized `text/plain` or raw unstripped `text/html` MIME part |
+| `is_html` | `boolean` | True when `body` is HTML, false for plain text |
+| `is_complete` | `boolean` | True when the full MIME part is present, false when truncated |
+| `gold_code` | `string \| null` | Canonical ungrouped OTP string for `"pos"`, or `null` for `"neg"` |
+
+## Two-stage leak-free training and quantization
+
+The trainer (`python/train.py`, `python/train_hash.py`, `python/train_models.py`, `python/train_eval.py`, and `python/train_cv.py`) separates sparse hash learning (Stage 2A) from dense listwise combination (Stage 2B).
+Training Stage 2B on in-sample hash predictions leaks label signal and drops recall on unseen sender domains.
+To prevent leakage, `build_oof_features` runs 5-fold `GroupKFold` grouped by `group_ids` and fills slots `0..10` using out-of-fold quantized hash tables.
+
+### Stage 2A hash table training and Int8 quantization
+
+`train_hash_table_int8` in `python/train_hash.py` fits two L2-regularized `LogisticRegression` models with `solver="lbfgs"` and `class_weight="balanced"`.
+Before fitting, `eligible_buckets_min_groups` zeroes any hash bucket that appears in fewer than `min_doc_groups` distinct sender groups.
+Intent training and joint `OTPBench` local training require at least 4 distinct sender groups per bucket so brand names stay out of the hash table.
+
+1. Document-level intent model (`C = 0.5`): fits `X_intent` against `is_pos_doc` over documents that have at least one candidate.
+2. Candidate-level local model (`C = 0.6`): fits `X_local = X_ch[0] + X_ch[2] + X_ch[3] + X_ch[4] + X_ch[5]` against `cand_y`.
+
+`adaptive_real_weights` balances real positive and real negative weights against the synthetic and `OTPBench` pool.
+After fitting, `w_int` scales to match `max(|w_loc|)` and adds into `w = w_loc + w_int`.
+Symmetric quantization computes `hash_scale = max(|w|) / 127.0`, clips `round(w / hash_scale)` to `[-127, 127]` as `Int8`, and zeroes buckets with `|q| <= 1`.
+
+### Stage 2B listwise softmax combiners
+
+All three dense model families in `python/train_models.py` optimize the same document-level listwise cross-entropy loss (`_listwise_loss_grad_logits`) with a learnable abstention logit `null_logit`.
+For a document with candidates `1..k` and logits `s_1..s_k`, the partition function is `Z = exp(null_logit) + sum_j exp(s_j)`.
+Positive documents minimize `-log(exp(s_gold) / Z)` and negative documents minimize `-log(exp(null_logit) / Z)`.
+
+| Model Family | Kind ID | Parameters | Optimizer and Regularization | Frozen `.bin` Size |
+| --- | ---: | --- | --- | ---: |
+| `linear` | `0` | 56 weights, 1 bias, `null_logit` | L-BFGS-B (`l2 = 2.0`) with monotonicity sign bounds and `w[54] = 0` | 33,572 B (32.79 KB) |
+| `mlp12` (production winner) | `1` | `W1[12 x 56]`, `b1[12]`, `W2[12]`, `b2`, `null_logit` | ReLU hidden layer, L-BFGS-B (`l2 = 10.0`, 250 max iters) | 36,132 B (35.29 KB) |
+| `gbdt32` | `2` | 32 depth-3 trees (`7` nodes, `8` leaves each), `null_logit` | Newton listwise boosting (`lr = 0.20`, `l2 = 4.0`, `float32`-exact 20-quantile bins) | 35,712 B (34.88 KB) |
+
+When `--real-verified` is supplied, `train.py` runs 5-fold sender-domain-disjoint cross-validation on all three model families using shared OOF folds (`precompute_real_cv_folds`).
+The automatic selector ranks families by lowest real `fp_neg`, highest real precision at 2% prior, `unseen_fam` recall, real recall, and calibration recall.
+Use `--force-winner <linear|mlp12|gbdt32>` to override automatic selection and `--candidates-dir <dir>` to export all three production `.bin` binaries for head-to-head benchmarking.
+
+## Prior-calibrated abstention gate
+
+At inference time, `Workspace::extract` picks the highest-scoring candidate `c1` with score `s1` and runner-up score `s2` (`-inf` when `k == 1`).
+It computes `m = max(null_logit, s1)`, `prob = exp(s1 - m) / (exp(null_logit - m) + sum_j exp(s_j - m))`, and `margin = +inf` if `k == 1` else `s1 - s2`.
+The extractor returns `c1` only when `prob >= prob_threshold` and `margin >= margin_threshold`.
+
+Offline calibration (`calibrate_thresholds_from_preds` in `python/train_eval.py`) searches `prob_threshold` across 31 points in `[0.75, 0.90]` and `margin_threshold` in `{0.5, 1.0, 1.5, 2.0}`.
+When real out-of-fold predictions exist, calibration evaluates Bayesian precision at `prior = 0.02` (2% real inbox OTP rate) on real emails while capping non-real FPR at `0.25%`.
+It targets `Precision >= 99.9%` at 2% prior and steps down through `99.5%`, `99.0%`, and `98.0%` only if no point is feasible.
+
+## Retraining and cross-language release workflow
+
+Run every command below from the repository root.
+Make sure that Rust (`cargo` with target `wasm32-unknown-unknown`), `uv`, Node.js, and Xcode Swift 6 are installed on your host before you start.
+Each training run writes three tracked outputs (`artifacts/otpx.bin`, `crates/otpx-core/src/weights.rs`, and `swift/Sources/OTPX/OTPXWeights.swift`) plus a gitignored local diagnostic summary (`artifacts/otpx.bin.summary.json`).
+
+1. Build the release Rust library that Python loads through C FFI:
+
+```bash
+cargo build --release --workspace
+```
+
+2. Build the deterministic `OTPBench` JSONL splits if `bench/data/train.jsonl` and `bench/data/test.jsonl` are not present:
+
+```bash
+uv run python bench/scripts/build_dataset.py
+```
+
+3. Train and export models using open data only, or add `--real-verified` and `--real-raw` to include private out-of-repo inbox data:
+
+```bash
+uv run --with numpy --with scipy --with scikit-learn python python/train.py \
+  --dylib target/release/libotpx_core.dylib \
+  --otpbench-train bench/data/train.jsonl \
+  --syn-pos 6800 --syn-neg 13200 --buckets 32768
+```
+
+```bash
+uv run --with numpy --with scipy --with scikit-learn python python/train.py \
+  --dylib target/release/libotpx_core.dylib \
+  --real-raw /path/to/private_raw.jsonl \
+  --real-verified /path/to/private_verified.jsonl \
+  --otpbench-train bench/data/train.jsonl \
+  --syn-pos 6800 --syn-neg 13200 --buckets 32768
+```
+
+4. Rebuild Rust and WebAssembly so the updated `crates/otpx-core/src/weights.rs` compiles into every binary:
+
+```bash
+cargo check -p otpx-core --no-default-features --release
+cargo build --release --workspace
+cargo build -p otpx-wasm --target wasm32-unknown-unknown --release
+```
+
+5. Run golden-vector tests, refresh `contracts/rust_reference.json`, and run WebAssembly, Swift 6, latency, and `OTPBench` gates:
+
+```bash
+./target/release/otpx-cli check-golden tests/golden_vectors.json
+./target/release/otpx-cli dump-golden tests/golden_vectors.json > contracts/rust_reference.json
+node ts/verify_wasm.mjs target/wasm32-unknown-unknown/release/otpx_wasm.wasm tests/golden_vectors.json contracts/rust_reference.json
+swift test -c release
+./target/release/otpx-cli bench 20000
+uv run --with beautifulsoup4 python bench/scripts/eval_baselines.py \
+  --test bench/data/test.jsonl \
+  --out bench/reports/benchmark_summary.json \
+  --otpx-dylib target/release/libotpx_core.dylib \
+  --otpx-model artifacts/otpx.bin \
+  --otpx-name otpx_v2_joint
+```
+
+If `otpx-cli check-golden`, `verify_wasm.mjs`, or `swift test -c release` fails, do not ship the model.
+Inspect the score delta in `contracts/rust_reference.json` first to separate weight drift from Rust-Swift parity drift.
+
+## Safe modification checklist and pitfalls
+
+Changes to Stage-1 parsing, candidate generation, dense features, or model scoring require lockstep updates across Rust and Swift.
+If you touch only Rust, `swift test -c release` will fail on `testCrossLanguageParityWithRust`.
+Follow this ownership map whenever you extend the engine:
+
+- HTML and plain-text scanning: update `crates/otpx-core/src/{scanner,scanner_css,scanner_plain}.rs` and `swift/Sources/OTPX/{OTPXScanner,OTPXScannerCSS,OTPXScannerPlain}.swift` together.
+- Noise masking and candidate generation: update `crates/otpx-core/src/{mask,mask_patterns,candidates}.rs` and `swift/Sources/OTPX/{OTPXMask,OTPXCandidates}.swift` together.
+- Dense features and scoring: update `crates/otpx-core/src/{features,features_struct,model}.rs` and `swift/Sources/OTPX/{OTPXHashFeatures,OTPXStructFeatures,OTPXModel,OTPXExtractor}.swift` together.
+- Feature vector length (`NUM_DENSE`): update `NUM_DENSE` in `features.rs`, `OTPXModel.swift`, and `train_ffi.py`, and bump `MODEL_VERSION` if old binaries must be rejected.
+- Bloom filter word list: edit `python/bloom_words.py` and retrain so the updated 512-byte bitset is written into `artifacts/otpx.bin`, `weights.rs`, and `OTPXWeights.swift`.
+- Golden contract vectors: keep `tests/golden_vectors.json` and `contracts/golden_vectors.json` identical, then regenerate `contracts/rust_reference.json`.
+- Hard negative traps or new languages: add paired counterfactual templates to `python/syn_positive.py`, `python/syn_negative_a.py`, or `python/syn_negative_b.py`.
+
+Avoid four common training pitfalls:
+
+- Never train Stage-2 combiners on in-sample hash scores. Always use group-disjoint out-of-fold features from `build_oof_features`.
+- Never use `float64` split thresholds in `gbdt32` scoring without casting to `float32`, because runtime deserialization reads IEEE-754 `f32`.
+- Never add standard-library allocations or external crates to `crates/otpx-core`. Always run `cargo check -p otpx-core --no-default-features --release`.
+- Never commit `bench/data/*.jsonl` or private real email corpora into Git. Keep `bench/data/*.jsonl` ignored in `.gitignore` and keep real mail outside the repository.

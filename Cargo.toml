@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/otpx-core",
+    "crates/otpx-cli",
+    "crates/otpx-wasm",
+]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

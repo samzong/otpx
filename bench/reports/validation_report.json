@@ -1,0 +1,127 @@
+{
+  "valid": true,
+  "error_count": 0,
+  "total_records": 24000,
+  "splits": {
+    "train": 14400,
+    "dev": 3600,
+    "test": 6000
+  },
+  "projects_per_split": {
+    "train": [
+      "appwrite/appwrite",
+      "foundation/foundation-emails",
+      "go-gitea/gitea",
+      "keycloak/keycloak",
+      "laravel/framework",
+      "leemunroe/responsive-html-email-template",
+      "ory/kratos",
+      "pocketbase/pocketbase",
+      "sendgrid/email-templates",
+      "wildbit/postmark-templates"
+    ],
+    "dev": [
+      "casdoor/casdoor",
+      "mailgun/transactional-email-templates",
+      "supabase/auth"
+    ],
+    "test": [
+      "FusionAuth/fusionauth-localization",
+      "TedGoas/Cerberus",
+      "authelia/authelia",
+      "saleor/saleor"
+    ]
+  },
+  "unique_skeletons_per_split": {
+    "train": 43,
+    "dev": 6,
+    "test": 15
+  },
+  "cross_split_project_overlap": {},
+  "cross_split_skeleton_overlap": {},
+  "cross_split_core_html_overlap": {},
+  "language_count": 30,
+  "languages": {
+    "pt-BR": 1011,
+    "it": 1005,
+    "uk": 975,
+    "es": 912,
+    "de": 903,
+    "en": 900,
+    "id": 900,
+    "hu": 885,
+    "el": 882,
+    "fr": 867,
+    "pl": 861,
+    "tr": 861,
+    "ja": 861,
+    "nl": 840,
+    "sv": 837,
+    "zh-CN": 804,
+    "vi": 762,
+    "ko": 750,
+    "th": 738,
+    "cs": 738,
+    "zh-TW": 723,
+    "ru": 723,
+    "ar": 720,
+    "he": 681,
+    "fi": 681,
+    "sk": 657,
+    "hi": 657,
+    "ro": 648,
+    "no": 624,
+    "da": 594
+  },
+  "translation_source": {
+    "upstream_human": 2894,
+    "curated_native_supplement": 21106
+  },
+  "labels": {
+    "positive": 8000,
+    "negative": 16000
+  },
+  "code_kinds": {
+    "grouped": 412,
+    "digits_6": 5598,
+    "upper_alnum": 522,
+    "mixed_alpha_alnum": 305,
+    "digits_4": 780,
+    "digits_5_7_8": 383
+  },
+  "trap_categories": {
+    "magic_link_only": 2667,
+    "negated_security_alert": 2667,
+    "meeting_passcode": 2667,
+    "commerce_billing_refund": 2667,
+    "dev_ci_diff_log": 2666,
+    "marketing_promo_newsletter": 2666
+  },
+  "wire_features": {
+    "has_mso_xml": 9593,
+    "has_zero_width_preheader": 8508,
+    "has_tracking_url": 13038,
+    "has_head_style_css": 8953,
+    "has_company_footer": 15628,
+    "has_quoted_thread": 5137,
+    "has_dev_code_block": 4670
+  },
+  "imap_4k_visible": {
+    "False": 4202,
+    "True": 3798
+  },
+  "imap_16k_visible": {
+    "True": 7703,
+    "False": 297
+  },
+  "counts": {
+    "schema_errors": 0,
+    "placeholder_errors": 0,
+    "gold_missing_errors": 0,
+    "twin_gold_leak_errors": 0,
+    "truncation_mismatch_errors": 0,
+    "unsafe_domain_errors": 0,
+    "license_mismatch_errors": 0
+  },
+  "sample_errors": []
+}
