@@ -90,7 +90,7 @@ def visible_text(s: str, is_html: bool) -> str:
             st = ln.strip()
             if st.startswith(">"):
                 continue
-            if re.match(r"^[-_]{5,}.*[-_]{5,}$", st) or re.match(r"(?i)^on\s+.{5,80}\s+wrote:\s*$", st):
+            if (len(st) >= 10 and all(c in "-_" for c in st[:5]) and all(c in "-_" for c in st[-5:])) or re.match(r"(?i)^on\s+.{5,80}\s+wrote:\s*$", st):
                 break
             kept.append(ln)
         s = "\n".join(kept)

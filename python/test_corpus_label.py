@@ -3,10 +3,11 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
-from corpus_label import label_record, resolve_dylib, run_eval, run_label
+from corpus_label import label_record, resolve_dylib, run_eval, run_label, visible_text
 
 
 class CorpusLabelTests(unittest.TestCase):
@@ -31,6 +32,9 @@ class CorpusLabelTests(unittest.TestCase):
             "plain": "Click the link to verify.", "html": "",
         })
         self.assertIsNone(ambig)
+        t0 = time.monotonic()
+        self.assertIn("!", visible_text("-" * 5000 + "!", False))
+        self.assertLess(time.monotonic() - t0, 0.2)
 
     def test_run_label_guard_and_eval_with_compiled_dylib(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
