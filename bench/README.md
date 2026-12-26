@@ -137,7 +137,19 @@ uv run python scripts/eval_baselines.py \
   --otpx-name otpx_v2_joint
 ```
 
-Run `uv run python scripts/harvest_upstream.py` only when you want to refresh upstream templates and `data/PROVENANCE.json`.
+## Extend OTPBench
+
+You can expand `OTPBench` with new permissive upstream repositories, new locale phrases, or new wire-level traps.
+Keep every sender address on `@*.example.com`, `@*.example.org`, or `@*.example.net`, and keep held-out `test` repositories isolated from `train` and `dev`.
+Follow these four steps from `bench/` when you add an upstream repository:
+
+1. Add a `RepoSpec` in `scripts/harvest_upstream.py` and run `uv run python scripts/harvest_upstream.py` to update `templates/`, `data/PROVENANCE.json`, and `THIRD_PARTY_NOTICES.md`.
+2. Add or reuse a shell loader and register it inside `collect_all_shells` in `scripts/upstream_shells.py`.
+3. Map the repository slug to `train`, `dev`, or `test` in `SPLIT_MAP` inside `scripts/build_dataset.py`.
+4. Run `scripts/build_dataset.py` and `scripts/validate_dataset.py --report-out reports/validation_report.json`, then inspect `projects_per_split` to make sure that the new slug is active.
+
+To expand multilingual phrasing or wire noise without new repositories, edit `scripts/locales_*.py` or `scripts/wire_realism.py` and rerun the commands above.
+Read `AGENTS.md` in this directory for split-isolation invariants and silent-omission pitfalls.
 
 ## Layout
 
