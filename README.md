@@ -140,19 +140,19 @@ Both false positives occurred in Suite 5 (`r5x_voucher_fi` Finnish promo voucher
 
 All latency measurements ran in release mode on Apple Silicon with the frozen 36,132-byte `mlp12` model.
 Both the Rust core and the pure Swift 6 package stay below the 100-microsecond `p99` target.
-The raw WebAssembly module is 105,074 bytes because stable Rust keeps panic location strings and bounds checks without `build-std` or `wasm-opt`.
-The gzipped WebAssembly size is 55,022 bytes.
+The raw WebAssembly module is 105,267 bytes because stable Rust keeps panic location strings and bounds checks without `build-std` or `wasm-opt`.
+The gzipped WebAssembly size is 55,387 bytes.
 
 | Target | Model Size | Artifact Size | `p50` | `p99` |
 | --- | ---: | ---: | ---: | ---: |
-| Rust Release (`20,000` iterations) | 36,132 B (35.29 KB) | `otpx-cli` / `libotpx_core.dylib` | 22.92 µs | 88.54 µs |
-| Pure Swift 6 Release (`Package.swift`) | 36,132 B (35.29 KB) | Zero external dependencies | 54.33 µs | 70.83 µs |
-| Rust `wasm32-unknown-unknown` | 36,132 B (35.29 KB) | 105,074 B raw / 55,022 B gzipped | N/A | N/A |
+| Rust Release (`20,000` iterations) | 36,132 B (35.29 KB) | `otpx-cli` / `libotpx_core` | 22.50 µs | 84.04 µs |
+| Pure Swift 6 Release (`Package.swift`) | 36,132 B (35.29 KB) | Zero external dependencies | 56.96 µs | 62.71 µs |
+| Rust `wasm32-unknown-unknown` | 36,132 B (35.29 KB) | 105,267 B raw / 55,387 B gzipped | N/A | N/A |
 
 ## Build and test commands
 
 Run these commands from the repository root to build all three targets and make sure that cross-language parity holds.
-Make sure that Rust (`cargo` with the `wasm32-unknown-unknown` target), Node.js, and Xcode Swift 6 are available on your host before you run them.
+Make sure that Rust (`cargo` with the `wasm32-unknown-unknown` target), Node.js 22.18+, and Xcode Swift 6 are available on your host before you run them.
 The Swift test command runs from the root `Package.swift` manifest, and the final command runs the 20,000-iteration Rust latency benchmark.
 
 ```bash
@@ -166,29 +166,29 @@ swift test -c release
 ./target/release/otpx-cli bench 20000
 ```
 
-Run the offline training pipeline with `uv` after building `target/release/libotpx_core.dylib`.
+Run the offline training pipeline with `uv` after building the release Rust workspace.
+`python/train.py` auto-detects `target/release/libotpx_core.dylib` on macOS, `libotpx_core.so` on Linux, and `otpx_core.dll` on Windows.
 Pass your out-of-repo sanitized JSONL files to include real inbox samples, or omit `--real-raw` and `--real-verified` to train on synthetic and `OTPBench` data only.
-The command writes `artifacts/otpx.bin`, `crates/otpx-core/src/weights.rs`, and `swift/Sources/OTPX/OTPXWeights.swift`, plus a gitignored local `artifacts/otpx.bin.summary.json` report.
+The command writes `artifacts/otpx.bin` (embedded directly by Rust `include_bytes!`) and `swift/Sources/OTPX/OTPXWeights.swift`, plus a gitignored local summary report.
 Read `docs/TRAINING.md` for the retraining playbook and `docs/SPECIFICATION.md` for the 56-feature, C FFI, and binary format specification.
 
 ```bash
 uv run --with numpy --with scipy --with scikit-learn python python/train.py \
-  --dylib target/release/libotpx_core.dylib \
   --real-raw /path/to/private_raw.jsonl \
   --real-verified /path/to/private_verified.jsonl \
   --syn-pos 6800 --syn-neg 13200 --buckets 32768
 ```
 
-Rebuild `OTPBench` locally and run the baseline evaluator from the repository root with `uv`.
-Make sure that `target/release/libotpx_core.dylib` and `artifacts/otpx.bin` exist before you run `bench/scripts/eval_baselines.py`.
+Rebuild `OTPBench` locally and run the baseline evaluator from the repository root with `uv --project bench`.
+Make sure that the release Rust library and `artifacts/otpx.bin` exist before you run `bench/scripts/eval_baselines.py`.
 The command refreshes `bench/reports/benchmark_summary.json`.
 
 ```bash
-uv run python bench/scripts/build_dataset.py
-uv run --with beautifulsoup4 python bench/scripts/eval_baselines.py \
+uv run --project bench python bench/scripts/build_dataset.py
+uv run --project bench python bench/scripts/eval_baselines.py \
   --test bench/data/test.jsonl \
   --out bench/reports/benchmark_summary.json \
-  --otpx-dylib target/release/libotpx_core.dylib \
+  --otpx-dylib auto \
   --otpx-model artifacts/otpx.bin \
   --otpx-name otpx_v2_joint
 ```

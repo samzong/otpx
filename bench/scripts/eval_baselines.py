@@ -6,6 +6,7 @@ import html
 import json
 import math
 import re
+import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -343,12 +344,35 @@ def load_jsonl(path: Path) -> list[dict]:
     return rows
 
 
+def resolve_otpx_dylib(spec: str) -> Path:
+    if spec and spec != "auto":
+        p = Path(spec).expanduser()
+        if not p.exists():
+            raise FileNotFoundError(f"Shared library not found at explicit path: {p}")
+        return p
+    repo_root = Path(__file__).resolve().parents[2]
+    if sys.platform == "darwin":
+        names = ("libotpx_core.dylib", "libotpx_core.so", "otpx_core.dll")
+    elif sys.platform == "win32":
+        names = ("otpx_core.dll", "libotpx_core.so", "libotpx_core.dylib")
+    else:
+        names = ("libotpx_core.so", "libotpx_core.dylib", "otpx_core.dll")
+    for base in (repo_root / "target" / "release", Path("target/release")):
+        for name in names:
+            cand = base / name
+            if cand.exists():
+                return cand
+    raise FileNotFoundError(
+        f"Could not locate libotpx_core shared library (spec={spec!r}). Run `cargo build --release --workspace` first."
+    )
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--test", type=Path, default=Path(__file__).resolve().parents[1] / "data" / "test.jsonl")
     ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parents[1] / "reports" / "benchmark_summary.json")
     ap.add_argument("--extra-preds", action="append", default=[])
-    ap.add_argument("--otpx-dylib", type=Path, default=None)
+    ap.add_argument("--otpx-dylib", type=str, default="")
     ap.add_argument("--otpx-model", type=Path, default=None)
     ap.add_argument("--otpx-name", default="otpx_v2_joint")
     args = ap.parse_args()
@@ -371,8 +395,8 @@ def main() -> None:
             flush=True,
         )
 
-    if args.otpx_dylib is not None:
-        runner = OtpxNativeRunner(args.otpx_dylib, args.otpx_model)
+    if args.otpx_dylib:
+        runner = OtpxNativeRunner(resolve_otpx_dylib(args.otpx_dylib), args.otpx_model)
         preds_full = {
             r["id"]: runner.predict(r["subject"], r["from"], r["body"], r["is_html"], True)
             for r in records

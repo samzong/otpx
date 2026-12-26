@@ -16,11 +16,12 @@ from train_cv import eval_real_cv_from_folds, precompute_real_cv_folds
 from train_eval import (
     calibrate_thresholds_from_preds, compute_doc_predictions, eval_preds,
     pack_gbdt_payload, pack_linear_payload, pack_mlp12_payload,
-    serialize_model, write_rust_weights, write_swift_weights,
+    serialize_model, write_swift_weights,
 )
 from train_ffi import (
     MODEL_KIND_GBDT, MODEL_KIND_LINEAR, MODEL_KIND_MLP12,
     MODEL_VERSION, OtpxFFI, build_doc_store, load_otpbench_train, load_real_labeled,
+    resolve_default_dylib,
 )
 from train_hash import build_oof_features, compute_features_for_docs, train_hash_table_int8
 from train_models import (
@@ -31,7 +32,7 @@ from train_models import (
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dylib", default="target/release/libotpx_core.dylib")
+    ap.add_argument("--dylib", default="auto")
     ap.add_argument("--real-raw", default="")
     ap.add_argument("--real-verified", default="")
     ap.add_argument("--otpbench-train", default="bench/data/train.jsonl")
@@ -39,14 +40,13 @@ def main() -> None:
     ap.add_argument("--syn-neg", type=int, default=13200)
     ap.add_argument("--buckets", type=int, default=32768)
     ap.add_argument("--out-bin", default="artifacts/otpx.bin")
-    ap.add_argument("--out-rust", default="crates/otpx-core/src/weights.rs")
     ap.add_argument("--out-swift", default="swift/Sources/OTPX/OTPXWeights.swift")
     ap.add_argument("--candidates-dir", default="")
     ap.add_argument("--force-winner", choices=["auto", "linear", "mlp12", "gbdt32"], default="auto")
     args = ap.parse_args()
 
     bloom = build_bloom()
-    ffi = OtpxFFI(args.dylib)
+    ffi = OtpxFFI(resolve_default_dylib(args.dylib))
 
     syn_samples = generate_dataset(args.syn_pos, args.syn_neg, seed=2026)
     syn_items = [
@@ -258,7 +258,6 @@ def main() -> None:
     out_bin = Path(args.out_bin)
     out_bin.parent.mkdir(parents=True, exist_ok=True)
     out_bin.write_bytes(blob)
-    write_rust_weights(blob, Path(args.out_rust))
     write_swift_weights(blob, Path(args.out_swift))
 
     summary = {

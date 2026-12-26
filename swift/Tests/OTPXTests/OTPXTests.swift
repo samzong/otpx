@@ -43,8 +43,9 @@ final class OTPXTests: XCTestCase {
         let golden = try JSONDecoder().decode(GoldenFile.self, from: goldenData)
 
         let rustDumpURL = pkgRoot.appendingPathComponent("contracts/rust_reference.json")
-        let rustDump = try? JSONDecoder().decode(RustDump.self, from: Data(contentsOf: rustDumpURL))
-        let rustByID = Dictionary(uniqueKeysWithValues: (rustDump?.cases ?? []).map { ($0.id, $0) })
+        let rustDump = try JSONDecoder().decode(RustDump.self, from: Data(contentsOf: rustDumpURL))
+        XCTAssertEqual(rustDump.cases.count, golden.cases.count, "reference case count mismatch")
+        let rustByID = Dictionary(uniqueKeysWithValues: rustDump.cases.map { ($0.id, $0) })
 
         let extractor = try OTPXExtractor()
         for c in golden.cases {
@@ -55,27 +56,29 @@ final class OTPXTests: XCTestCase {
                 isHTML: c.is_html,
                 isComplete: c.is_complete
             )
-            if let ref = rustByID[c.id] {
-                XCTAssertEqual(res.candidates, ref.candidates, "candidates mismatch for \(c.id)")
-                XCTAssertEqual(res.code, ref.code, "code mismatch for \(c.id)")
-                XCTAssertEqual(res.abstained, ref.abstained, "abstained mismatch for \(c.id)")
-                XCTAssertEqual(res.candidateCount, ref.k, "k mismatch for \(c.id)")
-                if let rs1 = ref.s1 {
-                    XCTAssertEqual(res.s1, rs1, accuracy: 1e-4, "s1 mismatch for \(c.id)")
-                }
-                if let rs2 = ref.s2 {
-                    XCTAssertEqual(res.s2, rs2, accuracy: 1e-4, "s2 mismatch for \(c.id)")
-                }
-                if let rm = ref.margin {
-                    XCTAssertEqual(res.margin, rm, accuracy: 1e-4, "margin mismatch for \(c.id)")
-                }
-                if let rp = ref.prob {
-                    XCTAssertEqual(res.prob, rp, accuracy: 1e-4, "prob mismatch for \(c.id)")
-                }
-                XCTAssertEqual(res.firstDense.count, ref.first_dense.count, "dense len mismatch for \(c.id)")
-                for i in 0..<min(res.firstDense.count, ref.first_dense.count) {
-                    XCTAssertEqual(res.firstDense[i], ref.first_dense[i], accuracy: 1e-4, "dense[\(i)] mismatch for \(c.id)")
-                }
+            guard let ref = rustByID[c.id] else {
+                XCTFail("missing rust reference for \(c.id)")
+                continue
+            }
+            XCTAssertEqual(res.candidates, ref.candidates, "candidates mismatch for \(c.id)")
+            XCTAssertEqual(res.code, ref.code, "code mismatch for \(c.id)")
+            XCTAssertEqual(res.abstained, ref.abstained, "abstained mismatch for \(c.id)")
+            XCTAssertEqual(res.candidateCount, ref.k, "k mismatch for \(c.id)")
+            if let rs1 = ref.s1 {
+                XCTAssertEqual(res.s1, rs1, accuracy: 1e-4, "s1 mismatch for \(c.id)")
+            }
+            if let rs2 = ref.s2 {
+                XCTAssertEqual(res.s2, rs2, accuracy: 1e-4, "s2 mismatch for \(c.id)")
+            }
+            if let rm = ref.margin {
+                XCTAssertEqual(res.margin, rm, accuracy: 1e-4, "margin mismatch for \(c.id)")
+            }
+            if let rp = ref.prob {
+                XCTAssertEqual(res.prob, rp, accuracy: 1e-4, "prob mismatch for \(c.id)")
+            }
+            XCTAssertEqual(res.firstDense.count, ref.first_dense.count, "dense len mismatch for \(c.id)")
+            for i in 0..<min(res.firstDense.count, ref.first_dense.count) {
+                XCTAssertEqual(res.firstDense[i], ref.first_dense[i], accuracy: 1e-4, "dense[\(i)] mismatch for \(c.id)")
             }
         }
     }
