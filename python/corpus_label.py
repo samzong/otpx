@@ -76,6 +76,15 @@ class OtpxResult(ctypes.Structure):
     ]
 
 
+def _is_plain_quote_boundary(st: str) -> bool:
+    if len(st) >= 10 and all(c in "-_" for c in st[:5]) and all(c in "-_" for c in st[-5:]):
+        return True
+    if len(st) >= 15 and st[:2].lower() == "on" and st[-6:].lower() == "wrote:":
+        mid = st[2:-6]
+        return mid[0].isspace() and mid[-1].isspace() and len(mid.strip()) <= 80
+    return False
+
+
 def visible_text(s: str, is_html: bool) -> str:
     if is_html:
         s = STRIP_HTML_RX.sub(" ", s)
@@ -90,7 +99,7 @@ def visible_text(s: str, is_html: bool) -> str:
             st = ln.strip()
             if st.startswith(">"):
                 continue
-            if (len(st) >= 10 and all(c in "-_" for c in st[:5]) and all(c in "-_" for c in st[-5:])) or re.match(r"(?i)^on\s+.{5,80}\s+wrote:\s*$", st):
+            if _is_plain_quote_boundary(st):
                 break
             kept.append(ln)
         s = "\n".join(kept)

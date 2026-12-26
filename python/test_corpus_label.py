@@ -34,6 +34,7 @@ class CorpusLabelTests(unittest.TestCase):
         self.assertIsNone(ambig)
         t0 = time.monotonic()
         self.assertIn("!", visible_text("-" * 5000 + "!", False))
+        self.assertIn("!", visible_text("On " + " " * 5000 + "!", False))
         self.assertLess(time.monotonic() - t0, 0.2)
 
     def test_run_label_guard_and_eval_with_compiled_dylib(self) -> None:
