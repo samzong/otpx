@@ -64,6 +64,16 @@ Without per-domain caps, high-volume senders distort both hash weights and prior
 | `is_complete` | `boolean` | True when the full MIME part is present, false when truncated |
 | `gold_code` | `string \| null` | Canonical ungrouped OTP string for `"pos"`, or `null` for `"neg"` |
 
+### Real-inbox amplification and adaptive sample weighting
+
+The trainer amplifies real-inbox signals through two automated mechanisms instead of duplicating private email rows.
+You do not need to tune manual oversampling multipliers when you retrain the model.
+Both mechanisms run automatically inside `python/generate_synthetic.py`, `python/train_hash.py`, and `python/train_models.py`:
+
+- Structural counterfactual expansion: real-mail layouts and wire traps become parameterized generators across `20,000` synthetic and `24,000` `OTPBench` records (~250x versus `170` real positives).
+- Adaptive sample weights: `adaptive_real_weights` scales real positives to `[2.0, 16.0]` (`16.0` at `170` positives, with `OTPBench` weighted `0.25`) and real negatives to `[1.5, 3.5]`.
+- Small-sample guard: do not pass tiny private files to `--real-verified` because small counts saturate weights and distort calibration.
+
 ## Two-stage leak-free training and quantization
 
 The trainer (`python/train.py`, `python/train_hash.py`, `python/train_models.py`, `python/train_eval.py`, and `python/train_cv.py`) separates sparse hash learning (Stage 2A) from dense listwise combination (Stage 2B).
@@ -180,7 +190,7 @@ Follow this ownership map whenever you extend the engine:
 - HTML and plain-text scanning: update `crates/otpx-core/src/{scanner,scanner_css,scanner_plain}.rs` and `swift/Sources/OTPX/{OTPXScanner,OTPXScannerCSS,OTPXScannerPlain}.swift` together.
 - Noise masking and candidate generation: update `crates/otpx-core/src/{mask,mask_patterns,candidates}.rs` and `swift/Sources/OTPX/{OTPXMask,OTPXCandidates}.swift` together.
 - Dense features and scoring: update `crates/otpx-core/src/{features,features_struct,model}.rs` and `swift/Sources/OTPX/{OTPXHashFeatures,OTPXStructFeatures,OTPXModel,OTPXExtractor}.swift` together.
-- Feature vector length (`NUM_DENSE`): update `NUM_DENSE` in `features.rs`, `OTPXModel.swift`, and `train_ffi.py`, and bump `MODEL_VERSION` if old binaries must be rejected.
+- Feature vector length (`NUM_DENSE`): update `NUM_DENSE` in `features.rs`, `OTPXCore.swift`, and `train_ffi.py`, and bump `MODEL_VERSION` if old binaries must be rejected.
 - Bloom filter word list: edit `python/bloom_words.py` and retrain so the updated 512-byte bitset is written into `artifacts/otpx.bin` and `OTPXWeights.swift`.
 - Golden contract vectors: edit `tests/golden_vectors.json`, then regenerate `contracts/rust_reference.json`.
 - Hard negative traps or new languages: add paired counterfactual templates to `python/syn_positive.py`, `python/syn_negative_a.py`, or `python/syn_negative_b.py`.
