@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import itertools
+import random
 import re
 from dataclasses import dataclass
 
@@ -20,19 +21,16 @@ _ROLE_ALIASES: dict[str, str] = {
     "support": "support help",
     "notifications": "notification notifications notify ci bot",
     "alerts": "alert alerts",
-    "calendar": "calendar",
-    "zoom": "zoom",
     "meeting": "meet meeting meetings",
     "newsletter": "newsletter news digest",
     "promo": "promo promotions",
-    "marketing": "marketing",
     "shipping": "shipping delivery",
     "booking": "reservation reservations booking bookings",
-    "github": "github",
-    "gitlab": "gitlab",
 }
+_IDENTITY_ROLES = ("calendar", "zoom", "marketing", "github", "gitlab")
 SAFE_ROLE_MAP: dict[str, str] = {
-    alias: role for role, words in _ROLE_ALIASES.items() for alias in words.split()
+    **{role: role for role in _IDENTITY_ROLES},
+    **{alias: role for role, words in _ROLE_ALIASES.items() for alias in words.split()},
 }
 
 OTP_SUBJECT_CUES: tuple[str, ...] = (
@@ -71,11 +69,17 @@ COMMON_WORDS: frozenset[str] = frozenset(
     """.split()
 )
 
-URL_RX = re.compile(r"https?://[^\s<>\"')\]}]+", re.IGNORECASE)
-EMAIL_RX = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_URL_PAT = r"https?://[^\s<>\"')\]}]+"
+_EMAIL_PAT = r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+LINK_OR_EMAIL_RX = re.compile(rf"(?i)(?P<url>{_URL_PAT})|(?P<email>{_EMAIL_PAT})")
+TAG_SCRUB_RX = re.compile(
+    rf"(?i)(?<![A-Za-z0-9_:-])"
+    rf"(?P<prefix>(?:alt|title|content|aria-label|placeholder|summary|data-[a-z0-9_-]+)\s*=\s*(?P<q>[\"']))"
+    rf"(?P<val>[^\"']*)(?P=q)"
+    rf"|(?P<mailto>mailto:[^\s<>\"')\]}}]+)|(?P<url>{_URL_PAT})|(?P<email>{_EMAIL_PAT})"
+)
 ALNUM_TOK_RX = re.compile(r"[A-Za-z0-9]{2,}")
-ATTR_URL_RX = re.compile(r"(?i)(href|src|action|background)\s*=\s*([\"'])([^\"']*)\2")
-HEAD_STYLE_RX = re.compile(r"(?is)<(?:head|style)\b[^>]*>.*?</(?:head|style)>")
+HEAD_STYLE_RX = re.compile(r"(?is)<(head|style)\b[^>]*>.*?</\1>")
 TAG_RE = re.compile(r"(?s)<!--.*?-->|<!--.*$|<[^>]*>")
 
 
@@ -92,17 +96,17 @@ def extract_domain(sender: str) -> str:
 
 
 def extract_safe_role(sender: str) -> str:
-    if "@" not in sender:
-        return "noreply"
-    match = re.search(r"[A-Za-z0-9._+-]+$", sender.rsplit("@", 1)[0])
-    if not match:
-        return "noreply"
-    base = match.group(0).lower().split("+", 1)[0]
-    return SAFE_ROLE_MAP.get(base, "noreply")
+    local = sender.rsplit("@", 1)[0] if "@" in sender else ""
+    match = re.search(r"[A-Za-z0-9._+-]+$", local)
+    return SAFE_ROLE_MAP.get(match.group(0).lower().split("+", 1)[0], "noreply") if match else "noreply"
 
 
 def subject_skeleton_hash(subject: str) -> str:
-    normalized = re.sub(r"[a-z0-9]*[0-9][a-z0-9]*", "#", subject.lower())
+    normalized = re.sub(
+        r"[a-z0-9]+",
+        lambda m: "#" if any("0" <= c <= "9" for c in m.group(0)) else m.group(0),
+        subject.lower(),
+    )
     normalized = re.sub(r"\s+", " ", normalized).strip()
     return sha_hex(normalized, 8)
 
@@ -130,22 +134,6 @@ class HeaderMeta:
     is_suspect_otp: bool
 
 
-def _spread_order(items: list[HeaderMeta], cap: int) -> list[HeaderMeta]:
-    n = len(items)
-    if n <= 1:
-        return list(items)
-    ordered: list[HeaderMeta] = []
-    seen: set[int] = set()
-    step = max(1, n // max(1, cap))
-    while len(ordered) < n:
-        for idx in range(0, n, step):
-            if idx not in seen:
-                seen.add(idx)
-                ordered.append(items[idx])
-        step = max(1, step // 2)
-    return ordered
-
-
 def select_diverse(items: list[HeaderMeta], cap: int) -> list[HeaderMeta]:
     unique = list({(h.acct_idx, h.uid): h for h in items}.values())
     if len(unique) <= cap:
@@ -161,13 +149,12 @@ def select_diverse(items: list[HeaderMeta], cap: int) -> list[HeaderMeta]:
     picked = [bucket[-1] for bucket in buckets[:cap]]
     if len(picked) >= cap:
         return picked
-    pools = [_spread_order(bucket[:-1], cap) for bucket in buckets]
-    for round_items in itertools.zip_longest(*pools):
-        for cand in round_items:
-            if cand is not None:
-                picked.append(cand)
-                if len(picked) >= cap:
-                    return picked
+    pools = [bucket[-2::-1] for bucket in buckets]
+    for cand in itertools.chain.from_iterable(itertools.zip_longest(*pools)):
+        if cand is not None:
+            picked.append(cand)
+            if len(picked) >= cap:
+                break
     return picked
 
 
@@ -211,39 +198,31 @@ class Sanitizer:
     def __init__(self, salt: str, personal_terms: list[str] | tuple[str, ...] = ()) -> None:
         self.salt = salt
         self.token_map: dict[str, str] = {}
-        self.personal_rxs = [
-            re.compile(r"(?i)\b" + re.escape(term.lower()) + r"\b")
-            for term in personal_terms
-            if len(term) >= 3
-        ]
-        state = int.from_bytes(hashlib.sha256(salt.encode("utf-8")).digest()[:8], "big")
-        self.rng_state = state or 0x9E3779B97F4A7C15
-
-    def _next_rand(self) -> int:
-        mask = 0xFFFFFFFFFFFFFFFF
-        x = self.rng_state
-        x = (x ^ ((x << 13) & mask)) & mask
-        x = (x ^ (x >> 7)) & mask
-        x = (x ^ ((x << 17) & mask)) & mask
-        self.rng_state = x
-        return x
+        self.rng = random.Random(salt)
+        self.personal_rxs: list[re.Pattern[str]] = []
+        for term in sorted((t.strip() for t in personal_terms if t.strip()), key=len, reverse=True):
+            if term.isascii() and len(term) >= 3:
+                self.personal_rxs.append(
+                    re.compile(r"(?i)(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])")
+                )
+            elif not term.isascii() and len(term) >= 2:
+                self.personal_rxs.append(re.compile(re.escape(term)))
 
     def map_token(self, raw: str) -> str:
         cached = self.token_map.get(raw)
         if cached is not None:
             return cached
         if raw.isdigit() and len(raw) == 4 and 1990 <= int(raw) <= 2035:
-            out = str(2015 + (self._next_rand() % 12))
+            out = str(2015 + self.rng.randrange(12))
         else:
             chars: list[str] = []
             for idx, ch in enumerate(raw):
                 if "0" <= ch <= "9":
-                    r = self._next_rand() % 10
-                    chars.append("0" if idx == 0 and raw[0] == "0" else self.DIGITS[r])
+                    chars.append("0" if idx == 0 and raw[0] == "0" else self.rng.choice(self.DIGITS))
                 elif "A" <= ch <= "Z":
-                    chars.append(self.UPPERS[self._next_rand() % len(self.UPPERS)])
+                    chars.append(self.rng.choice(self.UPPERS))
                 elif "a" <= ch <= "z":
-                    chars.append(self.LOWERS[self._next_rand() % len(self.LOWERS)])
+                    chars.append(self.rng.choice(self.LOWERS))
                 else:
                     chars.append(ch)
             out = "".join(chars)
@@ -258,16 +237,13 @@ class Sanitizer:
         host = re.split(r"[/?#:]", after, maxsplit=1)[0].lower()
         return f"{scheme}d-{sha_hex(host + self.salt, 8)}.example/p/{min(len(after), 120)}"
 
-    def sanitize_text_segment(self, segment: str) -> str:
-        text = URL_RX.sub(lambda m: self.sanitize_url(m.group(0)), segment)
+    def sanitize_email(self, raw: str) -> str:
+        parts = raw.split("@", 1)
+        dom = sha_hex(parts[1].lower() + self.salt, 8) if len(parts) == 2 else "00000000"
+        return f"u{sha_hex(raw.lower() + self.salt, 4)}@d-{dom}.example"
 
-        def replace_email(match: re.Match[str]) -> str:
-            raw = match.group(0)
-            parts = raw.split("@", 1)
-            dom = sha_hex(parts[1].lower() + self.salt, 8) if len(parts) == 2 else "00000000"
-            return f"u{sha_hex(raw.lower() + self.salt, 4)}@d-{dom}.example"
-
-        text = EMAIL_RX.sub(replace_email, text)
+    def _scrub_plain_chunk(self, chunk: str) -> str:
+        text = chunk
         for rx in self.personal_rxs:
             text = rx.sub("user", text)
 
@@ -285,6 +261,32 @@ class Sanitizer:
 
         return ALNUM_TOK_RX.sub(replace_token, text)
 
+    def sanitize_text_segment(self, segment: str) -> str:
+        parts: list[str] = []
+        pos = 0
+        for match in LINK_OR_EMAIL_RX.finditer(segment):
+            if match.start() > pos:
+                parts.append(self._scrub_plain_chunk(segment[pos:match.start()]))
+            fn = self.sanitize_url if match.lastgroup == "url" else self.sanitize_email
+            parts.append(fn(match.group(0)))
+            pos = match.end()
+        if pos < len(segment):
+            parts.append(self._scrub_plain_chunk(segment[pos:]))
+        return "".join(parts)
+
+    def _sanitize_tag(self, tag: str) -> str:
+        def replace_part(match: re.Match[str]) -> str:
+            kind = match.lastgroup
+            if kind == "prefix":
+                return f"{match.group('prefix')}{self.sanitize_text_segment(match.group('val'))}{match.group('q')}"
+            if kind == "mailto":
+                return "mailto:u@d-00000000.example"
+            if kind == "url":
+                return self.sanitize_url(match.group(0))
+            return self.sanitize_email(match.group(0))
+
+        return TAG_SCRUB_RX.sub(replace_part, tag)
+
     def sanitize_html(self, html_text: str) -> str:
         out: list[str] = []
         pos = 0
@@ -292,32 +294,26 @@ class Sanitizer:
         for match in TAG_RE.finditer(html_text):
             chunk = html_text[pos:match.start()]
             if chunk:
-                out.append(" " * len(chunk) if in_hidden else self.sanitize_text_segment(chunk))
+                out.append(" " * len(chunk.encode("utf-8")) if in_hidden else self.sanitize_text_segment(chunk))
             tag = match.group(0)
-            if tag.startswith("<!--"):
-                end = "-->" if tag.endswith("-->") else ""
-                out.append("<!--" + " " * max(0, len(tag) - 4 - len(end)) + end)
-                pos = match.end()
-                continue
+            pos = match.end()
             name_m = re.match(r"<\s*(/?[A-Za-z0-9:_-]+)", tag)
             tag_name = name_m.group(1).lower() if name_m else ""
-            if in_hidden is None and tag_name in ("style", "script") and not tag.rstrip().endswith("/>"):
+            if in_hidden is not None:
+                if tag_name == f"/{in_hidden}":
+                    in_hidden = None
+                    out.append(self._sanitize_tag(tag))
+                else:
+                    out.append(" " * len(tag.encode("utf-8")))
+                continue
+            if tag.startswith("<!--"):
+                end = "-->" if (tag.endswith("-->") and len(tag) >= 7) else ""
+                out.append("<!--" + " " * max(0, len(tag.encode("utf-8")) - 4 - len(end)) + end)
+                continue
+            if tag_name in ("style", "script") and not tag.rstrip().endswith("/>"):
                 in_hidden = tag_name
-            elif in_hidden is not None and tag_name == f"/{in_hidden}":
-                in_hidden = None
-
-            def replace_attr(am: re.Match[str]) -> str:
-                attr, quote, val = am.group(1), am.group(2), am.group(3)
-                lower = val.lower()
-                if lower.startswith("http"):
-                    return f"{attr}={quote}{self.sanitize_url(val)}{quote}"
-                if lower.startswith("mailto:"):
-                    return f"{attr}={quote}mailto:u@d-00000000.example{quote}"
-                return am.group(0)
-
-            out.append(ATTR_URL_RX.sub(replace_attr, tag))
-            pos = match.end()
+            out.append(self._sanitize_tag(tag))
         tail = html_text[pos:]
         if tail:
-            out.append(" " * len(tail) if in_hidden else self.sanitize_text_segment(tail))
+            out.append(" " * len(tail.encode("utf-8")) if in_hidden else self.sanitize_text_segment(tail))
         return "".join(out)

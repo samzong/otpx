@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 import unittest
 
 from corpus_sanitize import (
@@ -16,40 +17,37 @@ from corpus_sanitize import (
 
 def _header(uid: int, subject: str, is_otp: bool, role: str = "noreply") -> HeaderMeta:
     return HeaderMeta(
-        acct_idx=1,
-        acct_tag="a1",
-        uid=uid,
-        group_hash="dom1",
-        msg_salt=f"s{uid}",
-        safe_role=role,
-        subject_raw=subject,
-        subj_skeleton=subject_skeleton_hash(subject),
-        tags=("otp_en",) if is_otp else ("neg_billing",),
-        is_suspect_otp=is_otp,
+        1, "a1", uid, "dom1", f"s{uid}", role, subject,
+        subject_skeleton_hash(subject), ("otp_en",) if is_otp else ("neg_billing",), is_otp,
     )
 
 
 class CorpusSanitizeTests(unittest.TestCase):
     def test_sanitizer_scrubs_pii_and_preserves_code_consistency_and_style_bytes(self) -> None:
-        san = Sanitizer("salt-001", ["alice"])
-        subj = san.sanitize_text_segment("Your code is 482913 for alice@bank.com")
+        san = Sanitizer("salt-001", ["alice", "张三丰", "张三"])
+        subj = san.sanitize_text_segment("Your code is 482913 for alice@bank.com and alice_dev")
         raw_html = (
-            "<html><head><style>.hero{font-size:28px;color:#112233}</style></head>"
-            "<body><p>Hi Alice, use 482913 at "
-            "<a href=\"https://bank.com/verify?t=secret\">Verify</a></p></body></html>"
+            "<html><head><style>.hero{font-family:'微软雅黑';font-size:28px}/* <alice@bank.com> */</style>"
+            "<script>if(a < b && email == 'alice@bank.com' && c > 0){}</script></head>"
+            "<body><!-- 注释测试 --><img alt=\"Hi 张三丰 482913\" title=\"alice@bank.com\">"
+            "<div style=\"background:url(https://bank.com/t?e=alice@bank.com);font-size:28px\">"
+            "<a href=\" https://bank.com/verify?t=secret\">V</a><a href=https://bank.com/u>U</a>"
+            "Hi 张三, 482913</div></body></html>"
         )
         clean_html = san.sanitize_html(raw_html)
-        self.assertNotIn("482913", subj)
-        self.assertNotIn("482913", clean_html)
-        self.assertNotIn("alice", subj.lower())
-        self.assertNotIn("alice", clean_html.lower())
-        self.assertNotIn("bank.com", subj.lower())
-        self.assertNotIn("bank.com", clean_html.lower())
-        self.assertIn(".example/p/", clean_html)
+        for leaked in ("482913", "alice", "bank.com", "张三"):
+            self.assertNotIn(leaked, subj.lower())
+            self.assertNotIn(leaked, clean_html.lower())
+        self.assertIn("user_dev", subj)
+        self.assertIn("font-size:28px", clean_html)
         mapped = [tok for tok in subj.split() if tok.isdigit() and len(tok) == 6]
         self.assertEqual(len(mapped), 1)
         self.assertIn(mapped[0], clean_html)
         self.assertEqual(html_head_style_bytes(raw_html), html_head_style_bytes(clean_html))
+        self.assertEqual(
+            san.sanitize_text_segment("link https://bank.com/verify?t=secret"),
+            f"link {san.sanitize_url('https://bank.com/verify?t=secret')}",
+        )
 
     def test_domain_capped_selection_respects_caps_and_skeleton_diversity(self) -> None:
         headers = [
@@ -63,12 +61,16 @@ class CorpusSanitizeTests(unittest.TestCase):
         self.assertEqual((len(sel_otp), len(sel_neg), o_cap, n_cap), (10, 15, 10, 15))
         self.assertEqual(len({h.subj_skeleton for h in sel_otp}), 2)
 
-    def test_role_domain_and_otp_subject_detection(self) -> None:
+    def test_role_domain_otp_and_linear_time_skeleton(self) -> None:
         self.assertEqual(extract_domain("Security <no-reply+tag@Sub.Bank.Example.>"), "sub.bank.example")
         self.assertEqual(extract_safe_role("Security <no-reply+tag@Sub.Bank.Example.>"), "noreply")
         self.assertEqual(extract_safe_role("custom-name@example.com"), "noreply")
         self.assertTrue(subject_looks_like_otp("Your verification code is 123456"))
         self.assertFalse(subject_looks_like_otp("Monthly invoice statement"))
+        t0 = time.monotonic()
+        subject_skeleton_hash("a" * 50000)
+        Sanitizer("salt-001").sanitize_text_segment("A" * 50000)
+        self.assertLess(time.monotonic() - t0, 0.5)
 
 
 if __name__ == "__main__":
