@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import json
 import math
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -379,3 +380,26 @@ def load_otpbench_train(path: Path) -> list[dict]:
                 "is_otpbench": True,
             })
     return rows
+
+
+def resolve_default_dylib(hint: str = "auto") -> str:
+    if hint and hint != "auto":
+        p = Path(hint).expanduser()
+        if not p.exists():
+            raise FileNotFoundError(f"Shared library not found at explicit path: {p}")
+        return str(p)
+    repo_root = Path(__file__).resolve().parents[1]
+    if sys.platform == "darwin":
+        names = ("libotpx_core.dylib", "libotpx_core.so", "otpx_core.dll")
+    elif sys.platform == "win32":
+        names = ("otpx_core.dll", "libotpx_core.so", "libotpx_core.dylib")
+    else:
+        names = ("libotpx_core.so", "libotpx_core.dylib", "otpx_core.dll")
+    for base in (repo_root / "target" / "release", Path("target/release")):
+        for name in names:
+            cand = base / name
+            if cand.exists():
+                return str(cand)
+    raise FileNotFoundError(
+        f"Could not locate libotpx_core shared library (hint={hint!r}). Run `cargo build --release --workspace` first."
+    )

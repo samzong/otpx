@@ -444,7 +444,7 @@ fn main() {
     }
     let res = match args[1].as_str() {
         "check-golden" => {
-            let path = args.get(2).map(|s| s.as_str()).unwrap_or("contracts/golden_vectors.json");
+            let path = args.get(2).map(|s| s.as_str()).unwrap_or("tests/golden_vectors.json");
             let mb = if let Some(mp) = args.get(3) {
                 fs::read(mp).expect("read model")
             } else {
@@ -453,7 +453,7 @@ fn main() {
             check_golden(path, &mb)
         }
         "dump-golden" => {
-            let path = args.get(2).map(|s| s.as_str()).unwrap_or("contracts/golden_vectors.json");
+            let path = args.get(2).map(|s| s.as_str()).unwrap_or("tests/golden_vectors.json");
             let mb = if let Some(mp) = args.get(3) {
                 fs::read(mp).expect("read model")
             } else {

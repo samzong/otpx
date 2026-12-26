@@ -266,15 +266,6 @@ def pack_gbdt_payload(trees: list[GBDTTree]) -> bytes:
     return bytes(out)
 
 
-def write_rust_weights(blob: bytes, path: Path) -> None:
-    lines = ["pub static DEFAULT_MODEL_BYTES: &[u8] = &["]
-    for i in range(0, len(blob), 16):
-        chunk = ", ".join(str(b) for b in blob[i:i + 16])
-        lines.append(f"    {chunk},")
-    lines.append("];")
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-
 def write_swift_weights(blob: bytes, path: Path) -> None:
     b64 = base64.b64encode(blob).decode("ascii")
     lines = [

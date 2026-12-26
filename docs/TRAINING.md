@@ -17,7 +17,7 @@ Any candidate model that breaks one of these budgets is ineligible for release:
 
 Training enforces zero train-serve skew by design.
 Python never re-implements HTML cleaning, text masking, candidate generation, or FNV-1a feature hashing.
-Instead, `python/train_ffi.py` loads the compiled Rust shared library (`target/release/libotpx_core.dylib`) through `ctypes` and reads exact serving features.
+Instead, `python/train_ffi.py` loads the compiled Rust shared library (`libotpx_core.dylib` on macOS or `libotpx_core.so` on Linux) through `ctypes` and reads exact serving features.
 
 Real inbox data stays outside this repository at all times.
 Keep private email corpora in a local folder with mode `0700`, outside the Git worktree.
@@ -39,7 +39,7 @@ Two family sets (`HOLDOUT_POS_FAMILIES` and `HOLDOUT_NEG_FAMILIES`) stay exclude
 
 The `bench/` directory generates `OTPBench`, a 24,000-record corpus across 30 languages and 17 permissive repositories.
 Git tracks the generator scripts and templates in `bench/`, and Git ignores the generated JSONL files (`bench/data/*.jsonl`).
-Run `uv run python bench/scripts/build_dataset.py` from the repository root to rebuild `train.jsonl` (14,400 rows), `dev.jsonl` (3,600 rows), and `test.jsonl` (6,000 rows).
+Run `uv run --project bench python bench/scripts/build_dataset.py` from the repository root to rebuild `train.jsonl` (14,400 rows), `dev.jsonl` (3,600 rows), and `test.jsonl` (6,000 rows).
 
 The loader `load_otpbench_train` in `python/train_ffi.py` accepts only a file named `train.jsonl`.
 If you pass `dev.jsonl` or `test.jsonl` to `--otpbench-train`, the script raises `ValueError` to prevent benchmark leakage.
@@ -112,8 +112,9 @@ It targets `Precision >= 99.9%` at 2% prior and steps down through `99.5%`, `99.
 ## Retraining and cross-language release workflow
 
 Run every command below from the repository root.
-Make sure that Rust (`cargo` with target `wasm32-unknown-unknown`), `uv`, Node.js, and Xcode Swift 6 are installed on your host before you start.
-Each training run writes three tracked outputs (`artifacts/otpx.bin`, `crates/otpx-core/src/weights.rs`, and `swift/Sources/OTPX/OTPXWeights.swift`) plus a gitignored local diagnostic summary (`artifacts/otpx.bin.summary.json`).
+Make sure that Rust (`cargo` with target `wasm32-unknown-unknown`), `uv`, Node.js 22.18+, and Xcode Swift 6 are installed on your host before you start.
+Each training run writes two tracked outputs (`artifacts/otpx.bin` and `swift/Sources/OTPX/OTPXWeights.swift`) plus a gitignored local diagnostic summary (`artifacts/otpx.bin.summary.json`).
+Rust embeds `artifacts/otpx.bin` directly at compile time through `include_bytes!` in `crates/otpx-core/src/weights.rs`.
 
 1. Build the release Rust library that Python loads through C FFI:
 
@@ -124,28 +125,26 @@ cargo build --release --workspace
 2. Build the deterministic `OTPBench` JSONL splits if `bench/data/train.jsonl` and `bench/data/test.jsonl` are not present:
 
 ```bash
-uv run python bench/scripts/build_dataset.py
+uv run --project bench python bench/scripts/build_dataset.py
 ```
 
 3. Train and export models using open data only, or add `--real-verified` and `--real-raw` to include private out-of-repo inbox data:
 
 ```bash
 uv run --with numpy --with scipy --with scikit-learn python python/train.py \
-  --dylib target/release/libotpx_core.dylib \
   --otpbench-train bench/data/train.jsonl \
   --syn-pos 6800 --syn-neg 13200 --buckets 32768
 ```
 
 ```bash
 uv run --with numpy --with scipy --with scikit-learn python python/train.py \
-  --dylib target/release/libotpx_core.dylib \
   --real-raw /path/to/private_raw.jsonl \
   --real-verified /path/to/private_verified.jsonl \
   --otpbench-train bench/data/train.jsonl \
   --syn-pos 6800 --syn-neg 13200 --buckets 32768
 ```
 
-4. Rebuild Rust and WebAssembly so the updated `crates/otpx-core/src/weights.rs` compiles into every binary:
+4. Rebuild Rust and WebAssembly so the updated `artifacts/otpx.bin` compiles into every binary:
 
 ```bash
 cargo check -p otpx-core --no-default-features --release
@@ -161,10 +160,10 @@ cargo build -p otpx-wasm --target wasm32-unknown-unknown --release
 node ts/verify_wasm.mjs target/wasm32-unknown-unknown/release/otpx_wasm.wasm tests/golden_vectors.json contracts/rust_reference.json
 swift test -c release
 ./target/release/otpx-cli bench 20000
-uv run --with beautifulsoup4 python bench/scripts/eval_baselines.py \
+uv run --project bench python bench/scripts/eval_baselines.py \
   --test bench/data/test.jsonl \
   --out bench/reports/benchmark_summary.json \
-  --otpx-dylib target/release/libotpx_core.dylib \
+  --otpx-dylib auto \
   --otpx-model artifacts/otpx.bin \
   --otpx-name otpx_v2_joint
 ```
@@ -182,8 +181,8 @@ Follow this ownership map whenever you extend the engine:
 - Noise masking and candidate generation: update `crates/otpx-core/src/{mask,mask_patterns,candidates}.rs` and `swift/Sources/OTPX/{OTPXMask,OTPXCandidates}.swift` together.
 - Dense features and scoring: update `crates/otpx-core/src/{features,features_struct,model}.rs` and `swift/Sources/OTPX/{OTPXHashFeatures,OTPXStructFeatures,OTPXModel,OTPXExtractor}.swift` together.
 - Feature vector length (`NUM_DENSE`): update `NUM_DENSE` in `features.rs`, `OTPXModel.swift`, and `train_ffi.py`, and bump `MODEL_VERSION` if old binaries must be rejected.
-- Bloom filter word list: edit `python/bloom_words.py` and retrain so the updated 512-byte bitset is written into `artifacts/otpx.bin`, `weights.rs`, and `OTPXWeights.swift`.
-- Golden contract vectors: keep `tests/golden_vectors.json` and `contracts/golden_vectors.json` identical, then regenerate `contracts/rust_reference.json`.
+- Bloom filter word list: edit `python/bloom_words.py` and retrain so the updated 512-byte bitset is written into `artifacts/otpx.bin` and `OTPXWeights.swift`.
+- Golden contract vectors: edit `tests/golden_vectors.json`, then regenerate `contracts/rust_reference.json`.
 - Hard negative traps or new languages: add paired counterfactual templates to `python/syn_positive.py`, `python/syn_negative_a.py`, or `python/syn_negative_b.py`.
 
 Avoid four common training pitfalls:

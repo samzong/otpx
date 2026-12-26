@@ -129,10 +129,10 @@ Run these commands from the `bench/` directory with `uv`:
 ```bash
 uv run python scripts/build_dataset.py
 uv run python scripts/validate_dataset.py --report-out reports/validation_report.json
-uv run --with beautifulsoup4 python scripts/eval_baselines.py \
+uv run python scripts/eval_baselines.py \
   --test data/test.jsonl \
   --out reports/benchmark_summary.json \
-  --otpx-dylib ../target/release/libotpx_core.dylib \
+  --otpx-dylib auto \
   --otpx-model ../artifacts/otpx.bin \
   --otpx-name otpx_v2_joint
 ```
