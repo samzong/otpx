@@ -22,7 +22,7 @@ Update Rust and Swift together whenever runtime logic changes:
 Lockstep runtime pairs map across `crates/otpx-core/src/` and `swift/Sources/OTPX/`.
 HTML and plain-text scanning live in `scanner*.rs` and `OTPXScanner*.swift`.
 Masking, candidates, features, and scoring live in `mask*.rs`, `candidates.rs`, `features*.rs`, `model.rs`, and their `OTPX*.swift` counterparts.
-If you change `NUM_DENSE`, update `features.rs`, `OTPXModel.swift`, and `python/train_ffi.py` in the same commit.
+If you change `NUM_DENSE`, update `features.rs`, `OTPXCore.swift`, and `python/train_ffi.py` in the same commit.
 
 ## Architecture boundary against bad-case patching
 
@@ -65,13 +65,14 @@ Before you refresh the private corpus, copy `sanitized_corpus.jsonl` and `real_l
 Keep `~/.local/share/otpx-corpus/` backed up on encrypted storage because that directory is not a Git repository.
 If the private vault is unavailable, `python/train.py` still trains a working open-data model from synthetic and `OTPBench` data.
 
-To expand `OTPBench`, add permissive upstream repositories in `bench/scripts/harvest_upstream.py` and assign one split in `bench/scripts/build_dataset.py`.
+To expand `OTPBench`, register permissive upstream repositories in `bench/scripts/harvest_upstream.py`, `bench/scripts/upstream_shells.py`, and `bench/scripts/build_dataset.py`.
 Add multilingual phrases or wire-level traps in `bench/scripts/locales_*.py` and `bench/scripts/wire_realism.py`.
 Rebuild `bench/data/*.jsonl` and run `bench/scripts/validate_dataset.py` to make sure that zero split leakage or license errors exist.
 
 ## Verification gate
 
-Run these commands from the repository root on a host with Rust (`wasm32-unknown-unknown`), Swift 6, Node.js 22.18+, and `uv`.
+Run these commands from the repository root on a host with Rust (`wasm32-unknown-unknown`), Xcode Swift 6, Node.js 22.18+, and `uv`.
+If `xcode-select` points to CommandLineTools on macOS, prefix `swift test` with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
 Every runtime change must pass all seven commands below with exit code `0`.
 If you retrain weights, regenerate `contracts/rust_reference.json` with `dump-golden` before you run the WebAssembly and Swift parity tests:
 
