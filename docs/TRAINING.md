@@ -48,6 +48,8 @@ The loader strips hyphens and spaces from grouped `gold_code` strings, prefixes 
 ### Optional private inbox JSONL schema
 
 Pass sanitized private inbox files through `--real-verified` (audited ground truth) and optionally `--real-raw` (heuristic labels for comparison CV).
+Use `python/corpus_collect.py` to collect a sanitized private dump through read-only IMAP `EXAMINE` and `BODY.PEEK`.
+Use `python/corpus_label.py label` to build verified labels, and run `python/corpus_label.py eval` for read-only local evaluation.
 Deduplicate private inbox dumps by sender domain before training, capping each sender domain to at most 10 positive and 15 negative emails across distinct subjects.
 Without per-domain caps, high-volume senders distort both hash weights and prior-calibrated abstention thresholds.
 
