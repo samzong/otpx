@@ -10,26 +10,12 @@ from pathlib import Path
 from typing import Any
 
 from corpus_imap import (
-    AccountCreds,
-    SEXPR_TOK_RE,
-    TextPartInfo,
-    collect_text_parts,
-    decode_body,
-    load_mailbell_accounts,
-    open_readonly_imap,
-    parse_headers,
-    parse_sexpr,
+    AccountCreds, SEXPR_TOK_RE, TextPartInfo, collect_text_parts, decode_body,
+    load_mailbell_accounts, open_readonly_imap, parse_headers, parse_sexpr,
 )
 from corpus_sanitize import (
-    HeaderMeta,
-    Sanitizer,
-    extract_domain,
-    extract_safe_role,
-    html_head_style_bytes,
-    select_domain_capped,
-    sha_hex,
-    subject_looks_like_otp,
-    subject_skeleton_hash,
+    HeaderMeta, Sanitizer, extract_domain, extract_safe_role, html_head_style_bytes,
+    select_domain_capped, sha_hex, subject_looks_like_otp, subject_skeleton_hash,
 )
 
 GMAIL_QUERIES: tuple[tuple[str, str, int], ...] = (
@@ -45,7 +31,10 @@ GMAIL_QUERIES: tuple[tuple[str, str, int], ...] = (
 )
 OTP_TAGS = frozenset({"otp_en", "otp_cjk", "otp_eu"})
 UID_RE = re.compile(rb"\bUID\s+(\d+)\b", re.IGNORECASE)
+UID_STR_RE = re.compile(r"\bUID\s+(\d+)\b", re.IGNORECASE)
 BODY_SEC_RE = re.compile(rb"BODY\[([0-9.]+)\]", re.IGNORECASE)
+LITERAL_LEN_RE = re.compile(r"\{\d+\}\s*$")
+FETCH_START_RE = re.compile(r"^\s*\d+\s*\(")
 
 
 def _close_imap(imap: Any) -> None:
@@ -59,6 +48,28 @@ def _close_imap(imap: Any) -> None:
                 pass
 
 
+def _reassemble_fetch_blobs(data: list[Any]) -> list[str]:
+    blobs: list[str] = []
+    cur = ""
+    for item in data:
+        if isinstance(item, tuple):
+            head = item[0].decode("utf-8", errors="replace")
+            lit = item[1].decode("utf-8", errors="replace").replace("\\", "\\\\").replace('"', '\\"')
+            piece = LITERAL_LEN_RE.sub(f'"{lit}"', head)
+        elif isinstance(item, bytes):
+            piece = item.decode("utf-8", errors="replace")
+        else:
+            continue
+        if cur and FETCH_START_RE.match(piece):
+            blobs.append(cur)
+            cur = piece
+        else:
+            cur += piece
+    if cur:
+        blobs.append(cur)
+    return blobs
+
+
 def search_uids(imap: Any, exists: int, bg_target: int) -> dict[int, list[str]]:
     uid_tags: dict[int, set[str]] = {}
     caps = {
@@ -70,22 +81,19 @@ def search_uids(imap: Any, exists: int, bg_target: int) -> dict[int, list[str]]:
             imap.literal = query.encode("utf-8")
             typ, data = imap.uid("SEARCH", "CHARSET", "UTF-8", "X-GM-RAW")
             if typ == "OK" and data and data[0]:
-                uids = [int(u) for u in data[0].split() if u.isdigit()][-limit:]
-                for uid in uids:
+                for uid in [int(u) for u in data[0].split() if u.isdigit()][-limit:]:
                     uid_tags.setdefault(uid, set()).add(tag)
     if exists > 0 and bg_target > 0:
         step = max(1, exists // bg_target)
         seqs = list(range(exists, 0, -step))[:bg_target]
         for start in range(0, len(seqs), 200):
-            seq_spec = ",".join(str(s) for s in seqs[start:start + 200])
-            typ, data = imap.fetch(seq_spec, "(UID)")
+            typ, data = imap.fetch(",".join(str(s) for s in seqs[start:start + 200]), "(UID)")
             if typ == "OK" and data:
                 for item in data:
                     blob = item[0] if isinstance(item, tuple) else item
-                    if isinstance(blob, bytes):
-                        match = UID_RE.search(blob)
-                        if match:
-                            uid_tags.setdefault(int(match.group(1)), set()).add("bg_archive")
+                    match = UID_RE.search(blob) if isinstance(blob, bytes) else None
+                    if match:
+                        uid_tags.setdefault(int(match.group(1)), set()).add("bg_archive")
     return {uid: sorted(tags) for uid, tags in uid_tags.items()}
 
 
@@ -97,28 +105,23 @@ def fetch_headers(imap: Any, cred: AccountCreds, uid_tags: dict[int, list[str]])
         typ, data = imap.uid("FETCH", batch, "(UID BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])")
         if typ != "OK" or not data:
             continue
-        for item in data:
+        for idx, item in enumerate(data):
             if not isinstance(item, tuple):
                 continue
             m_uid = UID_RE.search(item[0])
+            if not m_uid and idx + 1 < len(data) and isinstance(data[idx + 1], bytes):
+                m_uid = UID_RE.search(data[idx + 1])
             if not m_uid:
                 continue
             uid = int(m_uid.group(1))
             subj, sender = parse_headers(item[1])
             dom = extract_domain(sender)
-            group_hash = sha_hex(dom, 12)
             tags = tuple(uid_tags.get(uid, ()))
             metas.append(HeaderMeta(
-                acct_idx=cred.acct_idx,
-                acct_tag=cred.acct_tag,
-                uid=uid,
-                group_hash=group_hash,
-                msg_salt=sha_hex(f"{cred.acct_tag}:{uid}:{dom}", 16),
-                safe_role=extract_safe_role(sender),
-                subject_raw=subj,
-                subj_skeleton=subject_skeleton_hash(subj),
-                tags=tags,
-                is_suspect_otp=bool(OTP_TAGS.intersection(tags)) or subject_looks_like_otp(subj),
+                cred.acct_idx, cred.acct_tag, uid, sha_hex(dom, 12),
+                sha_hex(f"{cred.acct_tag}:{uid}:{dom}", 16), extract_safe_role(sender),
+                subj, subject_skeleton_hash(subj), tags,
+                bool(OTP_TAGS.intersection(tags)) or subject_looks_like_otp(subj),
             ))
     return metas
 
@@ -137,17 +140,11 @@ def collect_account_records(
         typ, data = imap.uid("FETCH", batch, "(UID BODYSTRUCTURE)")
         if typ != "OK" or not data:
             continue
-        for item in data:
-            blob = item[0] if isinstance(item, tuple) else item
-            if not isinstance(blob, bytes):
-                continue
-            m_uid = UID_RE.search(blob)
-            if not m_uid:
-                continue
-            text = blob.decode("utf-8", errors="replace")
+        for text in _reassemble_fetch_blobs(data):
+            m_uid = UID_STR_RE.search(text)
             bs_idx = text.upper().find("BODYSTRUCTURE")
-            paren = text.find("(", bs_idx) if bs_idx >= 0 else -1
-            if paren < 0:
+            paren = text.find("(", bs_idx) if (m_uid and bs_idx >= 0) else -1
+            if paren < 0 or not m_uid:
                 continue
             tree, _ = parse_sexpr(SEXPR_TOK_RE.findall(text[paren:]))
             parts: list[TextPartInfo] = []
@@ -162,11 +159,9 @@ def collect_account_records(
         if uid not in parts_by_uid:
             continue
         plain_p, html_p = parts_by_uid[uid]
-        fetch_items = ["UID"]
-        if plain_p:
-            fetch_items.append(f"BODY.PEEK[{plain_p.section}]<0.{max_part_bytes}>")
-        if html_p:
-            fetch_items.append(f"BODY.PEEK[{html_p.section}]<0.{max_part_bytes}>")
+        fetch_items = ["UID"] + [
+            f"BODY.PEEK[{p.section}]<0.{max_part_bytes}>" for p in (plain_p, html_p) if p
+        ]
         typ, data = imap.uid("FETCH", str(uid), f"({' '.join(fetch_items)})")
         if typ != "OK" or not data:
             continue
@@ -200,8 +195,8 @@ def collect_account_records(
             rec[f"{prefix}_charset"] = part.charset
             rec[f"{prefix}_complete_64k"] = complete
             for limit, label in ((4096, "4k"), (16384, "16k"), (32768, "32k")):
-                sub_text = text if len(raw) <= limit else decode_body(raw[:limit], part.encoding, part.charset)[0]
-                rec[f"{prefix}_chars_{label}"] = len(sub_text)
+                sub = text if len(raw) <= limit else decode_body(raw[:limit], part.encoding, part.charset)[0]
+                rec[f"{prefix}_chars_{label}"] = len(sub)
             if prefix == "html":
                 rec["html_head_style_bytes"] = html_head_style_bytes(text)
                 rec["html"] = san.sanitize_html(text)
@@ -215,10 +210,14 @@ def collect_account_records(
 def ensure_output_writable(out_path: Path, overwrite: bool) -> None:
     if out_path.is_symlink():
         raise ValueError(f"Refusing to write symlink output: {out_path}")
+    if out_path.is_dir():
+        raise IsADirectoryError(f"Output path is a directory: {out_path}")
     if out_path.exists() and not overwrite:
         raise FileExistsError(f"Output exists: {out_path}. Back it up first or pass --overwrite.")
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    os.chmod(out_path.parent, 0o700)
+    created = not out_path.parent.exists()
+    out_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if created:
+        os.chmod(out_path.parent, 0o700)
 
 
 def write_jsonl_atomic(out_path: Path, records: list[dict[str, object]]) -> int:
@@ -289,8 +288,7 @@ def main(argv: list[str] | None = None) -> int:
         for cred in creds:
             acct_sel = [h for h in selected if h.acct_idx == cred.acct_idx]
             local_part = cred.email.split("@", 1)[0]
-            base_local = local_part.split("+", 1)[0]
-            terms = [local_part, base_local, *extra_terms, *env_terms]
+            terms = [local_part, local_part.split("+", 1)[0], *extra_terms, *env_terms]
             all_records.extend(collect_account_records(conns[cred.acct_idx], acct_sel, terms, args.max_part_bytes))
         written = write_jsonl_atomic(args.output, all_records)
         print(f"WRITTEN={written} CAPS=({o_cap},{n_cap}) OUTPUT={args.output}")
