@@ -1,8 +1,15 @@
 # otpx
 
-`otpx` is a zero-dependency embedded selective OTP span ranker.
-It extracts one verification code from email `Subject`, `From`, and raw MIME text parts (`text/plain` or unstripped `text/html`).
+`otpx` stands for One-Time Password eXtractor.
+It is a zero-dependency embedded selective span ranker for email `Subject`, `From`, and raw MIME text parts (`text/plain` or unstripped `text/html`).
 When confidence is low, a candidate sits at a truncation boundary, or multiple codes compete, `otpx` abstains and returns `nil`.
+
+| Metric | Result | Scope |
+| --- | --- | --- |
+| Model binary | 36,132 B (35.29 KB) | Frozen `mlp12` in `artifacts/otpx.bin` |
+| Unseen-domain 5-fold CV | 0 / 5,755 neg FP, 100.00% P@2%, 94.71% Rec | 1,083 labeled sender domains (`real_v2_verified`) |
+| Held-out `OTPBench` (`6,000`) | 91.40% norm P@2% vs 1.89% regex / 3.07% heuristic | 4 unseen open-source repos across 30 languages |
+| Latency and parity | 84.04 µs Rust `p99`, 62.71 µs Swift 6 `p99` | `#![no_std]` Rust, Swift 6, WASM `34/34` bit-exact |
 
 ## Overview
 
@@ -19,22 +26,64 @@ Offline training calls the compiled Rust library directly through `ctypes` so tr
 
 ## Architecture
 
-Stage 1 cleans raw HTML and plain text while keeping layout signals intact.
-A single-pass tag stack discards non-body tags (`script`, `style`, `head`, `title`, `template`, `svg`, `xml`, `noscript`, `iframe`, `object`, `canvas`, and `math`).
-It also drops XML namespace subtrees (`o:*`, `v:*`, `w:*`, `m:*`, `xml:*`), while keeping `<o:p>` as a void tag.
-The scanner drops inline hidden elements, CSS `.class` hiding rules, `blockquote` sections, and localized plain-text quote dividers (`-----...-----`).
-It splits single-token `<code>` and `<pre>` elements (`FLAG_MONO`) from multi-line code, diff, JSON, and stack dump blocks (`FLAG_CODE_DUMP`).
-It folds bare `http://` and `https://` URLs to one placeholder scalar and normalizes up to 6,144 body scalars and 256 subject scalars.
-Before candidate extraction, a masking pass clears emails, dates, amounts, phone numbers, hex colors, and composite IDs.
+Stage 1 cleans raw HTML and plain text with a depth-64 tag stack while keeping DOM salience intact.
+It strips non-body tags, XML namespace subtrees (`o:*`, `v:*`, `w:*`, `m:*`, `xml:*`), hidden CSS rules, and reply quotes.
+It separates single-token `<code>` (`FLAG_MONO`) from multi-line dumps (`FLAG_CODE_DUMP`), folds bare URLs, and masks noise before candidate generation.
 
-Stage 2 extracts candidates and scores them with a document-level listwise softmax `mlp12` model.
-Candidate generation covers 4 to 8 digit codes, 3-3 and 4-4 grouped digits, 5 to 8 character uppercase alphanumeric codes, and mixed-case alphabetic codes.
-The extractor preserves leading zeros and original letter case on every candidate.
-A 512-byte Bloom filter rejects common mixed-case brand words, and boundary guards discard partial tokens when `isComplete` is false.
-Six salted FNV-1a hash channels (`Subject`, `MailIntent`, `Left`, `Right`, `SurroundBlocks`, and `InBlock`) run over 96-scalar context windows.
-Each channel emits character n-grams plus word unigrams and bigrams with collapsed digit runs, folded UUID hex runs, and empty-context placeholder suppression.
-The `mlp12` combiner joins those channel scores with 45 structural, visual salience, negation, meeting, commerce, and competition features.
-It abstains unless the top softmax probability against the learnable `NO_OTP` slot reaches `0.750` and the gap to the second candidate reaches `2.000`.
+Stage 2 scores candidates with six salted FNV-1a channels over 96-scalar windows, 45 structural features, and a 12-unit ReLU MLP.
+Offline training calls the compiled Rust library through `ctypes` and uses 5-fold sender-group out-of-fold hash stacking so training and serving stay identical.
+Read `docs/SPECIFICATION.md` for the full 56-feature table, C ABI struct layout, and n-gram rules.
+
+```mermaid
+flowchart LR
+    subgraph Input["Raw MIME Input (16 KB)"]
+        M["Subject + From + Body + isComplete"]
+    end
+
+    subgraph Stage1["Stage 1: Layout-Preserving Denoiser (no_std)"]
+        S1["Prune style, head, o:*, hidden, quotes"] --> S2["Split mono token vs FLAG_CODE_DUMP"]
+        S2 --> S3["Fold URLs + NFKC + Bitmap Masking"]
+        S3 --> S4["Candidates + 512 B Bloom Filter (k=4)"]
+    end
+
+    subgraph Stage2["Stage 2: Selective Listwise Ranker (36,132 B)"]
+        H["6 Salted FNV-1a Channels (32,768 Int8)"] --> D["56-dim Dense Vector (11 hash + 45 struct)"]
+        D --> MLP["12-Unit ReLU MLP + NO_OTP (null_logit=0.424)"]
+        MLP --> G{"Gate: P >= 0.75 and margin >= 2.0"}
+    end
+
+    M --> S1
+    S4 --> H
+    G -- "Pass" --> Out1["Some(code)"]
+    G -- "Abstain" --> Out2["None"]
+
+    subgraph Train["Offline Python Trainer (Zero Train-Serve Skew)"]
+        FFI["ctypes C FFI (libotpx_core)"] --> OOF["5-Fold Sender-Group OOF Stacking"]
+        OOF --> Cal["Listwise L-BFGS-B + 2% Prior Calibration"]
+    end
+
+    S4 -. "otpx_prepare (45 struct + raw hashes)" .-> FFI
+    Cal -. "artifacts/otpx.bin + OTPXWeights.swift" .-> MLP
+```
+
+The frozen `artifacts/otpx.bin` binary packs four contiguous little-endian regions with zero runtime heap allocation:
+
+```mermaid
+flowchart LR
+    H["Bytes 0..64 (64 B): OTPX v2 Header, kind=mlp12, thresholds"] --> B["Bytes 64..576 (512 B): Bloom Filter (k=4)"]
+    B --> W["Bytes 576..33344 (32,768 B): Signed Int8 FNV-1a Hash Table"]
+    W --> P["Bytes 33344..36132 (2,788 B): MLP12 Float32 Payload"]
+```
+
+Counterfactual twins with the exact same numeric token show how Stage 1 and Stage 2 separate true OTPs from distractors:
+
+| Email Pattern (Same Token `482913`) | Key Stage-1 and Stage-2 Signals | Output |
+| --- | --- | --- |
+| `<td>482913</td>` after `Your login code is below` | `sole_block = 1`, `local_otp_cue = 1`, `P > 0.99` | `"482913"` |
+| Zoom invite with `Meeting ID ... Passcode: 482913` | `doc_has_meeting = 1`, negative `MailIntent`, `P < 0.01` | `nil` |
+| Spanish refund with `Reembolso ... Código: 482913` | `doc_has_commerce_dev = 1`, negative local hash context, `P < 0.01` | `nil` |
+| Alert `无需输入验证码 ... 482913` | `local_negation = 1`, `P < 0.35` | `nil` |
+| Multi-line `<pre>` or fenced JSON dump with `482913` | `FLAG_CODE_DUMP` dropped in Stage 1 (0 candidates) | `nil` |
 
 ## Repository layout
 
@@ -135,6 +184,17 @@ Both false positives occurred in Suite 5 (`r5x_voucher_fi` Finnish promo voucher
 | Suite 4 (`HIST_R4_48`) | 48 (24 / 24) | 19 / 0 / 0 / 5 | 100.00% | 79.17% |
 | Suite 5 (`BLIND_R5_48`) | 48 (24 / 24) | 22 / 0 / 2 / 2 | 91.67% | 91.67% |
 | Total (5 suites combined) | 262 (131 / 131) | 118 / 0 / 2 / 13 | 98.33% | 90.08% |
+
+## Known limitations and failure modes
+
+`otpx` prioritizes near-zero false positives over maximum recall on ambiguous mail.
+When an email mixes OTP digits with strong billing, shipping, or multi-number signals, the abstention gate returns `nil`.
+Evaluations across private unseen-domain CV and blind suites expose four recurring boundaries:
+
+- Commerce or shipping emails that append a 4-digit or 8-digit PIN below multi-number order details account for most real CV misses (`9 / 170` false negatives).
+- Zero-cue singleton sender templates that show a bare token with no OTP cue words in Subject or Body trigger abstention.
+- Out-of-distribution promotional voucher or regional negation phrasings absent from the training templates cause the two blind false positives (`2 / 131`).
+- Raw IMAP prefixes shorter than 16,384 bytes truncate CSS-heavy HTML mail before the body appears (`<head>` and `<style>` reach 10,176 bytes at `p90`).
 
 ## Performance and binary size
 
