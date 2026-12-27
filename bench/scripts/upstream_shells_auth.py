@@ -9,6 +9,7 @@ from pathlib import Path
 from bs4 import BeautifulSoup, Comment
 
 from locales import get_otp_phrases, normalize_lang
+from visibility import font_pixels
 from wire_realism import scrub_placeholders
 
 SLOT_MARKER = "__OTPBENCH_CONTENT_SLOT__"
@@ -102,8 +103,19 @@ def wrap_slot_in_html(raw_html: str, project_tag: str) -> str:
                 best = el
                 break
     if best is not None:
-        best.clear()
-        best.append(SLOT_MARKER)
+        slot = best
+        if font_pixels(best.get("style", ""), 16) < 2:
+            slot = next(
+                (node for node in best.find_all("div") if font_pixels(node.get("style", ""), 0) >= 2),
+                None,
+            )
+            if slot is None:
+                raise ValueError(f"No readable content slot in {project_tag}")
+            slot.extract()
+            best.clear()
+            best.append(slot)
+        slot.clear()
+        slot.append(SLOT_MARKER)
     else:
         marker_div = soup.new_tag("div")
         marker_div["class"] = f"{project_tag}-main"

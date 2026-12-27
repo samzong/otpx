@@ -11,6 +11,8 @@ from pathlib import Path
 from bs4 import BeautifulSoup, Comment
 from jsonschema import Draft202012Validator
 
+from visibility import extract_visible_text
+
 PERMISSIVE_ALLOWLIST = frozenset({
     "MIT",
     "Apache-2.0",
@@ -21,41 +23,7 @@ PERMISSIVE_ALLOWLIST = frozenset({
 
 BLOCKED_REPO_TOKENS = ("discourse", "mastodon", "authentik")
 PLACEHOLDER_TOKENS = ("{{", "}}", "${", "<%", "%s", "{0}")
-HIDDEN_STYLE_RE = re.compile(
-    r"(display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?\b|font-size\s*:\s*0(?:px|pt|em|rem)?\b)",
-    re.IGNORECASE,
-)
 SAFE_DOMAIN_RE = re.compile(r"@(?:[a-z0-9-]+\.)*example\.(?:com|org|net)>?$", re.IGNORECASE)
-NON_VISIBLE_TAGS = ("script", "style", "head", "title", "template", "xml", "svg", "noscript")
-
-
-def extract_visible_text(body: str, is_html: bool) -> str:
-    if not is_html:
-        lines = []
-        for line in body.splitlines():
-            stripped = line.lstrip()
-            if stripped.startswith(">"):
-                continue
-            lines.append(line)
-        return "\n".join(lines)
-    soup = BeautifulSoup(body, "html.parser")
-    for c in soup.find_all(string=lambda s: isinstance(s, Comment)):
-        c.extract()
-    for tag_name in NON_VISIBLE_TAGS:
-        for tag in soup.find_all(tag_name):
-            tag.decompose()
-    for tag in list(soup.find_all(True)):
-        if tag.attrs is None:
-            continue
-        classes = " ".join(tag.get("class") or []).lower()
-        if tag.name == "blockquote" or "gmail_quote" in classes or "otpbench-quote" in classes:
-            tag.decompose()
-            continue
-        style = tag.get("style") or ""
-        if HIDDEN_STYLE_RE.search(style):
-            tag.decompose()
-            continue
-    return soup.get_text(" ", strip=True)
 
 
 def compute_rendered_core_skeleton(body: str, is_html: bool) -> str:
@@ -141,6 +109,7 @@ def main() -> None:
     schema_errs = 0
     placeholder_errs = 0
     gold_missing_errs = 0
+    gold_duplicate_errs = 0
     trunc_mismatch_errs = 0
     domain_errs = 0
     license_mismatch_errs = 0
@@ -218,6 +187,10 @@ def main() -> None:
                         gold_missing_errs += 1
                         if gold_missing_errs <= 10:
                             errors.append(f"{rid} gold_code missing from visible text")
+                    elif vis.count(gold) > 1:
+                        gold_duplicate_errs += 1
+                        if gold_duplicate_errs <= 10:
+                            errors.append(f"{rid} duplicate visible gold_code")
                     body_bytes = rec["body"].encode("utf-8")
                     if rec["truncation"]["body_bytes"] != len(body_bytes):
                         trunc_mismatch_errs += 1
@@ -299,6 +272,7 @@ def main() -> None:
             "schema_errors": schema_errs,
             "placeholder_errors": placeholder_errs,
             "gold_missing_errors": gold_missing_errs,
+            "gold_duplicate_errors": gold_duplicate_errs,
             "twin_gold_leak_errors": leak_errs,
             "truncation_mismatch_errors": trunc_mismatch_errs,
             "unsafe_domain_errors": domain_errs,

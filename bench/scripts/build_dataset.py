@@ -8,8 +8,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from bs4 import BeautifulSoup, Comment
-
+from visibility import extract_visible_text
 from locales import LANGUAGES, get_neg_phrases, get_otp_phrases
 from upstream_shells import collect_all_shells
 from upstream_shells_auth import SLOT_MARKER, TemplateShell
@@ -61,32 +60,6 @@ SPLIT_POS_TARGETS: dict[str, int] = {
 }
 
 TWINS_PER_POS = 2
-NON_VISIBLE_TAGS = ("script", "style", "head", "title", "template", "xml", "svg", "noscript")
-HIDDEN_STYLE_RE = re.compile(
-    r"(display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?\b|font-size\s*:\s*0(?:px|pt|em|rem)?\b)",
-    re.IGNORECASE,
-)
-
-
-def extract_visible_text(body: str, is_html: bool) -> str:
-    if not is_html:
-        return "\n".join(ln for ln in body.splitlines() if not ln.lstrip().startswith(">"))
-    soup = BeautifulSoup(body, "html.parser")
-    for c in soup.find_all(string=lambda s: isinstance(s, Comment)):
-        c.extract()
-    for tag_name in NON_VISIBLE_TAGS:
-        for tag in soup.find_all(tag_name):
-            tag.decompose()
-    for tag in list(soup.find_all(True)):
-        if tag.attrs is None:
-            continue
-        classes = " ".join(tag.get("class") or []).lower()
-        if tag.name == "blockquote" or "gmail_quote" in classes or "otpbench-quote" in classes:
-            tag.decompose()
-            continue
-        if HIDDEN_STYLE_RE.search(tag.get("style") or ""):
-            tag.decompose()
-    return soup.get_text(" ", strip=True)
 
 
 def apply_wire_realism(
@@ -358,9 +331,8 @@ def main() -> None:
                 twin_group_id = f"{split}-tg-{i:05d}"
 
                 subj, body, trans_src, _, wf = render_positive(rng, shell, lang, app, code, code_kind)
-                if code not in extract_visible_text(body, shell.is_html):
-                    fallback_html = f"<p>{html.escape(code)}</p>"
-                    body = body + fallback_html if not shell.is_html else re.sub(r"</body>", fallback_html + "</body>", body, count=1, flags=re.IGNORECASE)
+                if extract_visible_text(body, shell.is_html).count(code) != 1:
+                    raise ValueError(f"{twin_group_id} must contain one visible code in {shell.source_template}")
                 trunc = compute_truncation(body, shell.is_html, code)
                 rec_id += 1
                 pos_rec = {

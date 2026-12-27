@@ -23,6 +23,10 @@ Every document passes through this exact sequence during dataset construction in
 Stage 1 (`crates/otpx-core/src/scanner.rs`, `scanner_css.rs`, and `scanner_plain.rs`) parses raw HTML with a depth-64 tag stack (`MAX_STACK = 64`) instead of a full DOM.
 It drops non-body tags (`script`, `style`, `head`, `title`, `template`, `svg`, `xml`, `noscript`, `iframe`, `object`, `canvas`, and `math`).
 It also drops XML namespace subtrees (`o:*`, `v:*`, `w:*`, `m:*`, `xml:*`), while keeping `<o:p>` as a void tag.
+The scanner skips text below two pixels. A child can restore readable text with an explicit inline font size.
+For inline sizes, percentages and `em` use the inherited size. The scanner uses 16 pixels for `rem`.
+The scanner tracks classes that suppress text. It does not resolve readable font sizes from stylesheets.
+A larger font cannot reveal a suppressed subtree such as a hidden preheader or a quoted reply.
 It splits single-token `<code>` and `<pre>` elements (`FLAG_MONO`) from multi-line code, diff, JSON, and stack dumps (`FLAG_CODE_DUMP`).
 It folds bare `http://` and `https://` URLs to `U+E001`.
 
@@ -95,6 +99,10 @@ The table below lists every dense index in exact order:
 | `48..49` | `adjacent_id_prefix`, `adjacent_amount_unit_time` | Preceding `#` or ID phrase within 36 chars, or adjacent currency, unit, or time token |
 | `50..53` | `local_negation`, `doc_has_meeting`, `doc_has_commerce_dev`, `local_otp_cue` | Multilingual cue flags over subject, first 420 body chars, and 96-char candidate window |
 | `54..55` | `is_html`, `is_complete` | MIME format flag and truncation completeness flag |
+
+An inline digit sequence can follow a sentence break and more text on the same line.
+In that case, feature 53 uses the current sentence and the subject for OTP cues.
+A separate line or block keeps its surrounding context.
 
 The decision gate checks the top candidate after scoring. An inline numeric quantity (13 and 49 set, 27 clear) cannot win.
 The extractor keeps the scores and returns no code when the winner is a quantity.

@@ -8,6 +8,7 @@ pub(crate) struct StackFrame {
     pub(crate) tag_hash: u32,
     pub(crate) flags: u8,
     pub(crate) hidden: bool,
+    pub(crate) font_px: f32,
     pub(crate) is_block: bool,
     pub(crate) code_tag: u8,
     pub(crate) code_start: u16,
@@ -21,6 +22,7 @@ impl StackFrame {
         tag_hash: 0,
         flags: 0,
         hidden: false,
+        font_px: 16.0,
         is_block: false,
         code_tag: CODE_TAG_NONE,
         code_start: 0,
@@ -189,7 +191,7 @@ pub(crate) fn decode_entity(raw: &[u8]) -> Option<(char, bool)> {
     }
 }
 
-pub(crate) fn parse_css_number(val: &[u8]) -> Option<(f32, &[u8])> {
+fn parse_css_number(val: &[u8]) -> Option<(f32, &[u8], &[u8])> {
     let mut i = 0;
     while i < val.len() && (val[i] == b' ' || val[i] == b'\t') {
         i += 1;
@@ -233,16 +235,88 @@ pub(crate) fn parse_css_number(val: &[u8]) -> Option<(f32, &[u8])> {
     while i < val.len() && (val[i].is_ascii_alphabetic() || val[i] == b'%') {
         i += 1;
     }
-    Some((num, &val[ustart..i]))
+    Some((num, &val[ustart..i], &val[i..]))
 }
 
-pub(crate) fn apply_style_attr(style_val: &[u8], flags: &mut u8, hidden: &mut bool) {
-    for decl in style_val.split(|&b| b == b';') {
-        let Some(colon) = decl.iter().position(|&b| b == b':') else {
+fn split_css(input: &[u8], delimiter: u8) -> (&[u8], Option<&[u8]>) {
+    let mut end = 0;
+    let mut i = 0;
+    while i < input.len() {
+        if input[i] == delimiter {
+            return (&input[..end], Some(trim_css_start(&input[i + 1..])));
+        }
+        if input[i..].starts_with(b"/*") {
+            let Some(len) = input[i + 2..].windows(2).position(|pair| pair == b"*/") else {
+                break;
+            };
+            i += len + 4;
+            continue;
+        }
+        if !input[i].is_ascii_whitespace() {
+            end = i + 1;
+        }
+        i += 1;
+    }
+    (&input[..end], None)
+}
+
+fn trim_css_start(mut value: &[u8]) -> &[u8] {
+    value = trim_ascii(value);
+    while let Some(rest) = value.strip_prefix(b"/*") {
+        let Some(end) = rest.windows(2).position(|pair| pair == b"*/") else {
+            return &[];
+        };
+        value = trim_ascii(&rest[end + 2..]);
+    }
+    value
+}
+
+fn font_pixels(value: &[u8], parent: f32) -> Option<f32> {
+    let (size, unit, rest) = parse_css_number(value)?;
+    if size < 0.0 || !rest.is_empty() {
+        return None;
+    }
+    let scale = if unit.eq_ignore_ascii_case(b"px") || (unit.is_empty() && size == 0.0) {
+        1.0
+    } else if unit.eq_ignore_ascii_case(b"pt") {
+        4.0 / 3.0
+    } else if unit.eq_ignore_ascii_case(b"em") {
+        parent
+    } else if unit.eq_ignore_ascii_case(b"rem") {
+        16.0
+    } else if unit == b"%" {
+        parent / 100.0
+    } else {
+        return None;
+    };
+    Some(size * scale)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub(crate) enum FontPriority {
+    #[default]
+    Unset,
+    Normal,
+    Important,
+}
+
+#[derive(Clone, Copy, PartialEq, Default)]
+pub(crate) struct HiddenClass {
+    hash: u32,
+    subtree: bool,
+    font: FontPriority,
+}
+
+fn apply_style_attr(style_val: &[u8], flags: &mut u8, hidden: &mut bool, font_px: &mut f32) -> FontPriority {
+    let parent = *font_px;
+    let mut font = FontPriority::Unset;
+    let mut rest = Some(trim_css_start(style_val));
+    while let Some(style) = rest {
+        let (decl, next) = split_css(style, b';');
+        rest = next;
+        let (prop, Some(val)) = split_css(decl, b':') else {
             continue;
         };
-        let prop = trim_ascii(&decl[..colon]);
-        let val = trim_ascii(&decl[colon + 1..]);
         if eq_ignore_ascii_case(prop, b"display") {
             let v = first_token(val);
             if eq_ignore_ascii_case(v, b"none") {
@@ -254,13 +328,13 @@ pub(crate) fn apply_style_attr(style_val: &[u8], flags: &mut u8, hidden: &mut bo
                 *hidden = true;
             }
         } else if eq_ignore_ascii_case(prop, b"opacity") {
-            if let Some((n, _)) = parse_css_number(val) {
+            if let Some((n, _, _)) = parse_css_number(val) {
                 if n < 0.05 && n >= 0.0 {
                     *hidden = true;
                 }
             }
         } else if eq_ignore_ascii_case(prop, b"height") || eq_ignore_ascii_case(prop, b"max-height") {
-            if let Some((n, _)) = parse_css_number(val) {
+            if let Some((n, _, _)) = parse_css_number(val) {
                 if n == 0.0 && !contains_ignore_case(val, b"none") && !contains_ignore_case(val, b"auto") {
                     *hidden = true;
                 }
@@ -270,56 +344,40 @@ pub(crate) fn apply_style_attr(style_val: &[u8], flags: &mut u8, hidden: &mut bo
                 *hidden = true;
             }
         } else if eq_ignore_ascii_case(prop, b"left") || eq_ignore_ascii_case(prop, b"text-indent") {
-            if let Some((n, _)) = parse_css_number(val) {
+            if let Some((n, _, _)) = parse_css_number(val) {
                 if n <= -1000.0 {
                     *hidden = true;
                 }
             }
-        } else if eq_ignore_ascii_case(prop, b"font") {
-            for tok in val.split(|&b| b == b' ' || b == b'\t' || b == b'/') {
-                if tok.is_empty() {
-                    continue;
-                }
-                if eq_ignore_ascii_case(tok, b"bold") || eq_ignore_ascii_case(tok, b"bolder") {
-                    *flags |= FLAG_BOLD;
-                } else if contains_ignore_case(tok, b"mono") || contains_ignore_case(tok, b"courier") {
-                    *flags |= FLAG_MONO;
-                } else if let Some((n, unit)) = parse_css_number(tok) {
-                    if unit.is_empty() && n >= 600.0 && n <= 900.0 {
+        } else if prop.eq_ignore_ascii_case(b"font") || prop.eq_ignore_ascii_case(b"font-size") {
+            let (value, suffix) = split_css(val, b'!');
+            let priority = match suffix {
+                Some(p) if p.eq_ignore_ascii_case(b"important") => FontPriority::Important,
+                Some(_) => continue,
+                None => FontPriority::Normal,
+            };
+            if priority < font {
+                continue;
+            }
+            let mut pixels = None;
+            if prop.eq_ignore_ascii_case(b"font-size") {
+                pixels = font_pixels(value, parent);
+            } else {
+                for token in value.split(|b| b.is_ascii_whitespace()) {
+                    if token.eq_ignore_ascii_case(b"bold") || token.eq_ignore_ascii_case(b"bolder")
+                        || matches!(token, b"600" | b"700" | b"800" | b"900")
+                    {
                         *flags |= FLAG_BOLD;
-                    } else if !unit.is_empty() {
-                        let px = if eq_ignore_ascii_case(unit, b"pt") {
-                            n * 1.333
-                        } else if eq_ignore_ascii_case(unit, b"em") || eq_ignore_ascii_case(unit, b"rem") {
-                            n * 16.0
-                        } else if unit == b"%" {
-                            n * 0.16
-                        } else {
-                            n
-                        };
-                        if px >= 20.0 {
-                            *flags |= FLAG_LARGE_FONT;
-                        }
-                        if px >= 26.0 {
-                            *flags |= FLAG_XLARGE_FONT;
-                        }
+                    } else if contains_ignore_case(token, b"mono") || contains_ignore_case(token, b"courier") {
+                        *flags |= FLAG_MONO;
+                    } else if pixels.is_none() {
+                        pixels = font_pixels(token.split(|&b| b == b'/').next().unwrap_or_default(), parent);
                     }
                 }
             }
-        } else if eq_ignore_ascii_case(prop, b"font-size") {
-            if let Some((n, unit)) = parse_css_number(val) {
-                let px = if eq_ignore_ascii_case(unit, b"pt") {
-                    n * 1.333
-                } else if eq_ignore_ascii_case(unit, b"em") || eq_ignore_ascii_case(unit, b"rem") {
-                    n * 16.0
-                } else if unit == b"%" {
-                    n * 0.16
-                } else {
-                    n
-                };
-                if px < 2.0 && n >= 0.0 {
-                    *hidden = true;
-                }
+            if let Some(px) = pixels {
+                font = priority;
+                *font_px = px;
                 if px >= 20.0 {
                     *flags |= FLAG_LARGE_FONT;
                 }
@@ -328,7 +386,7 @@ pub(crate) fn apply_style_attr(style_val: &[u8], flags: &mut u8, hidden: &mut bo
                 }
             }
         } else if eq_ignore_ascii_case(prop, b"letter-spacing") {
-            if let Some((n, unit)) = parse_css_number(val) {
+            if let Some((n, unit, _)) = parse_css_number(val) {
                 let px = if eq_ignore_ascii_case(unit, b"em") || eq_ignore_ascii_case(unit, b"rem") {
                     n * 16.0
                 } else if eq_ignore_ascii_case(unit, b"pt") {
@@ -344,7 +402,7 @@ pub(crate) fn apply_style_attr(style_val: &[u8], flags: &mut u8, hidden: &mut bo
             let v = first_token(val);
             if eq_ignore_ascii_case(v, b"bold") || eq_ignore_ascii_case(v, b"bolder") {
                 *flags |= FLAG_BOLD;
-            } else if let Some((n, _)) = parse_css_number(v) {
+            } else if let Some((n, _, _)) = parse_css_number(v) {
                 if n >= 600.0 {
                     *flags |= FLAG_BOLD;
                 }
@@ -362,6 +420,7 @@ pub(crate) fn apply_style_attr(style_val: &[u8], flags: &mut u8, hidden: &mut bo
             }
         }
     }
+    font
 }
 
 pub(crate) fn trim_ascii(s: &[u8]) -> &[u8] {
@@ -384,7 +443,7 @@ pub(crate) fn first_token(s: &[u8]) -> &[u8] {
     &s[..i]
 }
 
-pub(crate) fn collect_hidden_css_classes(css: &[u8], out: &mut [u32; MAX_HIDDEN_CLASSES], count: &mut usize) {
+pub(crate) fn collect_hidden_css_classes(css: &[u8], out: &mut [HiddenClass; MAX_HIDDEN_CLASSES], count: &mut usize) {
     let mut i = 0;
     let n = css.len();
     while i < n && *count < MAX_HIDDEN_CLASSES {
@@ -400,8 +459,9 @@ pub(crate) fn collect_hidden_css_classes(css: &[u8], out: &mut [u32; MAX_HIDDEN_
         i = body_start + rb_rel + 1;
         let mut st_flags = 0u8;
         let mut st_hidden = false;
-        apply_style_attr(decls, &mut st_flags, &mut st_hidden);
-        if !st_hidden {
+        let mut font_px = 16.0;
+        let font = apply_style_attr(decls, &mut st_flags, &mut st_hidden, &mut font_px);
+        if !st_hidden && font_px >= 2.0 {
             continue;
         }
         for part in sel.split(|&b| b == b',') {
@@ -410,7 +470,7 @@ pub(crate) fn collect_hidden_css_classes(css: &[u8], out: &mut [u32; MAX_HIDDEN_
                 && p[0] == b'.'
                 && p[1..].iter().all(|&b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
             {
-                let h = tag_hash_lower(&p[1..]);
+                let h = HiddenClass { hash: tag_hash_lower(&p[1..]), subtree: st_hidden, font };
                 if *count < MAX_HIDDEN_CLASSES && !out[..*count].contains(&h) {
                     out[*count] = h;
                     *count += 1;
@@ -425,10 +485,13 @@ pub(crate) fn parse_tag_attrs(
     tag_name: &[u8],
     flags: &mut u8,
     hidden: &mut bool,
-    hidden_classes: &[u32],
+    font_px: &mut f32,
+    hidden_classes: &[HiddenClass],
 ) -> bool {
     let mut i = 0;
     let n = attr_bytes.len();
+    let mut class_font = FontPriority::Unset;
+    let mut inline = None;
     while i < n {
         while i < n && (attr_bytes[i].is_ascii_whitespace() || attr_bytes[i] == b'/') {
             i += 1;
@@ -482,7 +545,7 @@ pub(crate) fn parse_tag_attrs(
             return true;
         }
         if eq_ignore_ascii_case(aname, b"style") {
-            apply_style_attr(val, flags, hidden);
+            inline = Some(val);
         } else if eq_ignore_ascii_case(aname, b"class") {
             if contains_ignore_case(val, b"gmail_quote")
                 || contains_ignore_case(val, b"gmail_signature")
@@ -495,9 +558,12 @@ pub(crate) fn parse_tag_attrs(
                 *hidden = true;
             }
             for cls in val.split(|&b| b.is_ascii_whitespace()) {
-                if !cls.is_empty() && hidden_classes.contains(&tag_hash_lower(cls)) {
-                    *hidden = true;
-                    break;
+                let hash = tag_hash_lower(cls);
+                for class in hidden_classes {
+                    if class.hash == hash {
+                        *hidden |= class.subtree;
+                        class_font = class_font.max(class.font);
+                    }
                 }
             }
         } else if eq_ignore_ascii_case(aname, b"href") && eq_ignore_ascii_case(tag_name, b"a") {
@@ -515,6 +581,10 @@ pub(crate) fn parse_tag_attrs(
                 *flags |= FLAG_XLARGE_FONT;
             }
         }
+    }
+    let font = inline.map_or(FontPriority::Unset, |val| apply_style_attr(val, flags, hidden, font_px));
+    if class_font > font {
+        *font_px = 0.0;
     }
     false
 }

@@ -4,7 +4,7 @@ use crate::normalize::{ascii_lower, is_inline_ws, normalize_scalar};
 use crate::Workspace;
 use crate::scanner_css::{
     collect_hidden_css_classes, decode_entity, eq_ignore_ascii_case, is_block_tag, is_hidden_tag,
-    is_void_tag, is_xml_ns_tag, parse_tag_attrs, tag_hash_lower, trim_ascii, StackFrame,
+    is_void_tag, is_xml_ns_tag, parse_tag_attrs, tag_hash_lower, trim_ascii, HiddenClass, StackFrame,
 };
 
 pub const MAX_TEXT_CHARS: usize = 6144;
@@ -314,7 +314,7 @@ pub fn scan_html(input: &str, ws: &mut Workspace) {
     let mut hidden_tag_hash: Option<u32> = None;
     let mut hidden_tag_exit_on_body = false;
     let mut style_start: Option<usize> = None;
-    let mut hidden_classes = [0u32; MAX_HIDDEN_CLASSES];
+    let mut hidden_classes = [HiddenClass::default(); MAX_HIDDEN_CLASSES];
     let mut hidden_class_count = 0usize;
     let head_hash = tag_hash_lower(b"head");
     let body_hash = tag_hash_lower(b"body");
@@ -323,7 +323,8 @@ pub fn scan_html(input: &str, ws: &mut Workspace) {
     while i < n && ws.body_len < MAX_TEXT_CHARS {
         let cur_flags = if sp > 0 { stack[sp - 1].flags } else { 0 };
         let cur_hidden = overflow_hidden > 0 || (sp > 0 && stack[sp - 1].hidden);
-        let hidden = hidden_tag_hash.is_some() || cur_hidden;
+        let mut font_px = if sp > 0 { stack[sp - 1].font_px } else { 16.0 };
+        let hidden = hidden_tag_hash.is_some() || cur_hidden || font_px < 2.0;
 
         if bytes[i] != b'<' {
             let start = i;
@@ -487,7 +488,7 @@ pub fn scan_html(input: &str, ws: &mut Workspace) {
 
         let self_close = body_tag.ends_with(b"/") || is_void_tag(name);
         let is_blk = is_block_tag(name);
-        if is_blk && !hidden {
+        if is_blk && !cur_hidden {
             emit_block_break(ws, &mut current_block, &mut block_open);
         }
         if self_close {
@@ -523,7 +524,14 @@ pub fn scan_html(input: &str, ws: &mut Workspace) {
         } else {
             &[]
         };
-        if parse_tag_attrs(attrs, name, &mut flags, &mut frame_hidden, &hidden_classes[..hidden_class_count]) && !hidden {
+        if parse_tag_attrs(
+            attrs,
+            name,
+            &mut flags,
+            &mut frame_hidden,
+            &mut font_px,
+            &hidden_classes[..hidden_class_count],
+        ) && !cur_hidden {
             break;
         }
 
@@ -532,6 +540,7 @@ pub fn scan_html(input: &str, ws: &mut Workspace) {
                 tag_hash: th,
                 flags,
                 hidden: frame_hidden,
+                font_px,
                 is_block: is_blk,
                 code_tag,
                 code_start: ws.body_len as u16,
@@ -541,7 +550,7 @@ pub fn scan_html(input: &str, ws: &mut Workspace) {
             sp += 1;
         } else {
             overflow_depth += 1;
-            if frame_hidden && overflow_hidden == 0 {
+            if (frame_hidden || font_px < 2.0) && overflow_hidden == 0 {
                 overflow_hidden = overflow_depth;
             }
         }
