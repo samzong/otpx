@@ -269,6 +269,9 @@ fn split_css(input: &[u8], delimiter: u8) -> (&[u8], Option<&[u8]>) {
                 }
             }
             b'{' if matches!(delimiter, b'}' | b';') => depth += 1,
+            b'}' if delimiter == b';' && depth == 1 => {
+                return (&[], Some(trim_css_start(&input[i + 1..])));
+            }
             b'}' if depth > 0 => depth -= 1,
             _ => {}
         }
