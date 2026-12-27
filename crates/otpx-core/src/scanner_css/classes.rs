@@ -32,14 +32,18 @@ impl<'a> ClassRules<'a> {
 
     pub(crate) fn collect(&mut self, css: &'a [u8], unconditional: bool) {
         let mut rest = trim_css_start(css);
-        while let (selectors, Some(body)) = split_css(rest, b'{') {
+        while let (mut selectors, Some(body)) = split_css(rest, b'{') {
             let (decls, Some(next)) = split_css(body, b'}') else {
                 break;
             };
             rest = next;
-            if decls.contains(&b'{') || selectors.starts_with(b"@") {
+            while let (_, Some(after)) = split_css(selectors, b';') {
+                selectors = after;
+            }
+            if selectors.starts_with(b"@") {
                 continue;
             }
+            let nested = split_css(decls, b'{').1.is_some();
             let mut subtree = false;
             let font = parse_style(decls, &mut 0, &mut subtree);
             if !subtree && font.is_none() {
@@ -47,7 +51,7 @@ impl<'a> ClassRules<'a> {
             }
             let suppresses = subtree || font.is_some_and(|f| f.size.pixels(16.0) < 2.0);
             let parts = selectors.split(|&b| b == b',');
-            let can_restore = unconditional && parts.clone().all(|part| class_name(part).is_some());
+            let can_restore = unconditional && !nested && parts.clone().all(|part| class_name(part).is_some());
             if !suppresses && !can_restore {
                 continue;
             }
