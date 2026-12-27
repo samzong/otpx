@@ -633,6 +633,60 @@
       "expect_candidates": [
         "771205"
       ]
+    },
+    {
+      "id": "guard_localized_attribution",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "<div>在 2026年1月1日 Alice 写道：</div><div>Your code is 771205</div>",
+      "is_html": true,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_localized_headers",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "<div><b>发件人：</b>Alice</div><div>发送时间：2026年1月1日</div><div>Your code is 771205</div>",
+      "is_html": true,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_localized_plain",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "Von: Alice\nGesendet: 01.01.2026\nYour code is 771205",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_fresh_before_headers",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "<div>Your verification code is 482913.</div><div>From: Alice</div><div>Sent: Friday</div><div>Your code is 771205</div>",
+      "is_html": true,
+      "is_complete": true,
+      "expect_code": "482913",
+      "expect_candidates": [
+        "482913"
+      ]
+    },
+    {
+      "id": "guard_fresh_prose",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "<div>On Friday the security team wrote:</div><div>Your code is 482913</div>",
+      "is_html": true,
+      "is_complete": true,
+      "expect_code": "482913",
+      "expect_candidates": [
+        "482913"
+      ]
     }
   ]
 }

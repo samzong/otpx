@@ -13,7 +13,7 @@ Any candidate model that breaks one of these budgets is ineligible for release:
 - Binary model size: `artifacts/otpx.bin` must stay under 50 KB (the frozen `mlp12` model is 36,132 bytes, or 35.29 KB).
 - Release latency: both Rust (`otpx-cli bench 20000`) and pure Swift 6 (`swift test -c release`) must keep `p99` below 100 microseconds.
 - Zero runtime dependencies: `crates/otpx-core` builds with `#![no_std]`, and `swift/Sources/OTPX` uses only the Swift standard library and `Foundation`.
-- Bit-exact cross-language parity: Rust, Swift 6, and WebAssembly must return identical predictions and scores across all 63 cases in `tests/golden_vectors.json`.
+- Bit-exact cross-language parity: Rust, Swift 6, and WebAssembly must return identical predictions and scores across all 68 cases in `tests/golden_vectors.json`.
 
 Training enforces zero train-serve skew by design.
 Python never re-implements HTML cleaning, text masking, candidate generation, or FNV-1a feature hashing.
@@ -116,7 +116,7 @@ Positive documents minimize `-log(exp(s_gold) / Z)` and negative documents minim
 
 For the MLP, the sign of each hidden unit's output weight fixes the allowed signs on its input weights.
 The resulting score respects the linear model's increasing and decreasing feature sets. Both models ignore the HTML flag.
-For the dense MLP fit, real positive and negative examples receive 16 and 4 times their adaptive weights respectively.
+For the dense MLP fit, real positive and negative examples receive 16 and 6 times their adaptive weights respectively.
 The hash fits keep the original sampling weights.
 
 When `--real-verified` is supplied, `train.py` runs 5-fold sender-domain-disjoint cross-validation on all three model families using shared OOF folds (`precompute_real_cv_folds`).

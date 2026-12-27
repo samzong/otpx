@@ -203,11 +203,6 @@ func otpxScanHTML(_ input: String, _ ws: OTPXWorkspace) {
             let start = i
             while i < n && bytes[i] != 60 { i += 1 }
             if !hidden {
-                let text = trimASCII(bytes[start..<i])
-                if text.starts(with: "On ".utf8) &&
-                    (text.suffix(6).elementsEqual("wrote:".utf8) || text.suffix(8).elementsEqual("wrote：".utf8)) {
-                    break
-                }
                 scanTextBytes(bytes[start..<i], ws, curFlags, &curBlock, &blockOpen)
                 if ws.bodyLen >= OTPXConst.maxTextChars && i < n { ws.bodyTruncated = true }
             }

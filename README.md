@@ -8,8 +8,8 @@ When confidence is low, a candidate sits at a truncation boundary, or multiple c
 | --- | --- | --- |
 | Model binary | 36,132 B (35.29 KB) | Frozen `mlp12` in `artifacts/otpx.bin` |
 | Unseen-domain 5-fold CV | 0 / 5,755 neg FP, 100.00% P@2%, 94.12% Rec | 1,083 labeled sender domains (`real_v2_verified`) |
-| Held-out `OTPBench` (`6,000`) | 91.52% norm P@2% vs 1.89% regex / 3.07% heuristic | 4 unseen open-source repos across 30 languages |
-| Latency and parity | 88.92 µs Rust `p99`, 87.54 µs Swift 6 `p99` | `#![no_std]` Rust, Swift 6, WASM `63/63` bit-exact |
+| Held-out `OTPBench` (`6,000`) | 93.49% norm P@2% vs 1.89% regex / 3.07% heuristic | 4 unseen open-source repos across 30 languages |
+| Latency and parity | 86.67 µs Rust `p99`, 69.46 µs Swift 6 `p99` | `#![no_std]` Rust, Swift 6, WASM `68/68` bit-exact |
 
 ## Overview
 
@@ -17,11 +17,11 @@ The Rust crate `crates/otpx-core` is the single source of truth for scanning, ma
 It builds with `#![no_std]` and zero external dependencies.
 It exports a C ABI (`cdylib` and `staticlib`) alongside a separate WebAssembly crate (`crates/otpx-wasm`).
 The Swift 6 package in `Package.swift` and `swift/Sources/OTPX` implements the same algorithm with zero external dependencies for direct embedding in macOS and iOS mail clients.
-All three runtimes match bit for bit on all 63 test cases in `tests/golden_vectors.json`.
+All three runtimes match bit for bit on all 68 test cases in `tests/golden_vectors.json`.
 
 The canonical model file is `artifacts/otpx.bin` (36,132 bytes, or 35.29 KB).
 Version 2 of the binary format stores a 512-byte Bloom filter and 32,768 `Int8` signed FNV-1a hash weights.
-It also stores a 12-unit ReLU multilayer perceptron (`mlp12`) over 56 dense features and three abstention parameters (`null_logit = -0.56221`, `prob_threshold = 0.900`, `margin_threshold = 2.000`).
+It also stores a 12-unit ReLU multilayer perceptron (`mlp12`) over 56 dense features and three abstention parameters (`null_logit = -0.82925`, `prob_threshold = 0.900`, `margin_threshold = 2.000`).
 Offline training calls the compiled Rust library directly through `ctypes` so training features and serving features stay identical.
 
 ## Architecture
@@ -101,7 +101,7 @@ The repository contains these top-level directories:
 - `python`: Bloom filter builder, 16-language counterfactual data generator, and leak-free out-of-fold trainer (`python/train.py`).
 - `bench`: License-clean 30-language `OTPBench` dataset generator, templates, and evaluation scripts.
 - `docs`: Model training playbook (`docs/TRAINING.md`) and feature, FFI, and binary specification (`docs/SPECIFICATION.md`).
-- `tests`: Cross-language contract suite (`tests/golden_vectors.json`, 63 cases).
+- `tests`: Cross-language contract suite (`tests/golden_vectors.json`, 68 cases).
 - `contracts`: Generated Rust reference predictions (`contracts/rust_reference.json`).
 - `artifacts`: Canonical frozen model binary (`artifacts/otpx.bin`). Local `.summary.json` diagnostics stay ignored in `.gitignore`.
 
@@ -124,7 +124,7 @@ It also lifts combined Subject-plus-Body Oracle recall from 98.8% to 100.0%, so 
 We ran 5-fold sender-domain grouped out-of-fold cross-validation across all 1,083 labeled real domains alongside 20,000 synthetic emails and 14,400 `OTPBench` training records.
 No validation sender domain ever appears in training.
 We compared three model families (`mlp12`, `linear`, and `gbdt32`) on shared 5-fold group out-of-fold hash features.
-We use `mlp12` for the frozen model. The release also has to pass all 63 extraction cases.
+We use `mlp12` for the frozen model. The release also has to pass all 68 extraction cases.
 The production calibration row uses out-of-fold hash features. Only the sender-disjoint folds measure performance on unseen domains.
 The raw labels are noisy. The strict calibration gate abstains on an entire fold when it cannot find a safe threshold.
 
@@ -133,9 +133,9 @@ The raw labels are noisy. The strict calibration gate abstains on an entire fold
 | `real_v2_verified` (`mlp12`, frozen winner) | 36,132 B | 170 / 5,755 | 160 / 0 / 0 / 10 | 100.00% (97.66% to 100.00%) | 94.12% (89.51% to 96.77%) | 0.0000% | 100.00% |
 | `real_v2_verified` (`linear`, with `OTPBench`) | 33,572 B | 170 / 5,755 | 149 / 0 / 0 / 21 | 100.00% (97.49% to 100.00%) | 87.65% (81.85% to 91.78%) | 0.0000% | 100.00% |
 | `real_v2_verified` (`gbdt32`, with `OTPBench`) | 35,712 B | 170 / 5,755 | 150 / 0 / 0 / 20 | 100.00% (97.50% to 100.00%) | 88.24% (82.53% to 92.25%) | 0.0000% | 100.00% |
-| `real_v2_verified` (`linear`, without `OTPBench`) | 33,572 B | 170 / 5,755 | 150 / 0 / 0 / 20 | 100.00% (97.50% to 100.00%) | 88.24% (82.53% to 92.25%) | 0.0000% | 100.00% |
-| `prod_oof_real_cal` (`mlp12`, frozen OOF) | 36,132 B | 170 / 5,755 | 163 / 0 / 0 / 7 | 100.00% (97.70% to 100.00%) | 95.88% (91.75% to 97.99%) | 0.0000% | 100.00% |
-| `real_v1_raw` (`mlp12`, with `OTPBench`) | 36,132 B | 171 / 5,768 | 62 / 0 / 1 / 109 | 98.41% (91.54% to 99.72%) | 36.26% (29.43% to 43.69%) | 0.0173% | 97.71% |
+| `real_v2_verified` (`linear`, without `OTPBench`) | 33,572 B | 170 / 5,755 | 152 / 0 / 0 / 18 | 100.00% (97.54% to 100.00%) | 89.41% (83.89% to 93.20%) | 0.0000% | 100.00% |
+| `prod_oof_real_cal` (`mlp12`, frozen OOF) | 36,132 B | 170 / 5,755 | 165 / 0 / 0 / 5 | 100.00% (97.72% to 100.00%) | 97.06% (93.30% to 98.74%) | 0.0000% | 100.00% |
+| `real_v1_raw` (`mlp12`, with `OTPBench`) | 36,132 B | 171 / 5,768 | 43 / 0 / 0 / 128 | 100.00% (91.80% to 100.00%) | 25.15% (19.24% to 32.15%) | 0.0000% | 100.00% |
 
 ## OTPBench open benchmark
 
@@ -146,24 +146,24 @@ The 6,000-record `test.jsonl` split (`2,000` positive and `4,000` negative) uses
 Zero projects or HTML templates overlap between `train.jsonl` (`14,400` records) and `test.jsonl`.
 
 We report both strict exact-string matching (`exact_raw_match`) and separator-normalized matching (`normalized_code_match`), where grouped codes such as `123-456` match `123456`.
-The model normalizes separators in grouped codes. This accounts for all 82 exact-match errors.
-The normalized evaluation counts 0 wrong codes and 7 false positives.
+The model normalizes separators in grouped codes. This accounts for all 78 exact-match errors.
+The normalized evaluation counts 0 wrong codes and 5 false positives.
 We compared candidate models on this split during development. Treat the results as regression checks.
 
 | System | Match Mode | Precision | Recall | FPR | Wrong Code | Neg FP | Precision at 2% Prior |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `naive_6digit_regex` | Exact / Norm | 30.52% | 69.95% | 73.85% | 231 | 2,954 | 1.89% |
 | `keyword_proximity_heuristic` | Exact / Norm | 42.85% | 72.40% | 46.53% | 70 | 1,861 | 3.07% |
-| `otpx_v2_joint` (`mlp12`, frozen) | Exact raw | 95.21% | 88.40% | 0.175% | 82 | 7 | 87.46% |
-| `otpx_v2_joint` (`mlp12`, frozen) | Normalized | 99.62% | 92.50% | 0.175% | 0 | 7 | 91.52% |
+| `otpx_v2_joint` (`mlp12`, frozen) | Exact raw | 95.29% | 84.00% | 0.125% | 78 | 5 | 89.34% |
+| `otpx_v2_joint` (`mlp12`, frozen) | Normalized | 99.72% | 87.90% | 0.125% | 0 | 5 | 93.49% |
 
 Read `bench/README.md` and `bench/reports/benchmark_summary.json` for full per-language, per-project, and per-shape breakdowns.
 
 | Fetch Window on `OTPBench test` | Exact Recall | Normalized Recall | FPR | Normalized Precision at 2% Prior |
 | --- | ---: | ---: | ---: | ---: |
-| 4,096 bytes | 34.20% (684/2,000) | 36.10% (722/2,000) | 0.050% | 93.64% |
-| 16,384 bytes | 80.65% (1,613/2,000) | 84.50% (1,690/2,000) | 0.175% | 90.79% |
-| Full body | 88.40% (1,768/2,000) | 92.50% (1,850/2,000) | 0.175% | 91.52% |
+| 4,096 bytes | 33.50% (670/2,000) | 35.40% (708/2,000) | 0.025% | 96.66% |
+| 16,384 bytes | 76.55% (1,531/2,000) | 80.20% (1,604/2,000) | 0.075% | 95.62% |
+| Full body | 84.00% (1,680/2,000) | 87.90% (1,758/2,000) | 0.125% | 93.49% |
 
 ## Adversarial blind benchmarks
 
@@ -196,14 +196,14 @@ The following limits include observations from the historical blind suites.
 
 All latency measurements ran in release mode on Apple Silicon with the frozen 36,132-byte `mlp12` model.
 Both the Rust core and the pure Swift 6 package stay below the 100-microsecond `p99` target.
-The raw WebAssembly module is 109,045 bytes because stable Rust keeps panic location strings and bounds checks without `build-std` or `wasm-opt`.
-The gzipped WebAssembly size is 58,635 bytes.
+The raw WebAssembly module is 110,769 bytes because stable Rust keeps panic location strings and bounds checks without `build-std` or `wasm-opt`.
+The gzipped WebAssembly size is 59,257 bytes.
 
 | Target | Model Size | Artifact Size | `p50` | `p99` |
 | --- | ---: | ---: | ---: | ---: |
-| Rust Release (`20,000` iterations) | 36,132 B (35.29 KB) | `otpx-cli` / `libotpx_core` | 26.12 µs | 88.92 µs |
-| Pure Swift 6 Release (`Package.swift`) | 36,132 B (35.29 KB) | Zero external dependencies | 58.04 µs | 87.54 µs |
-| Rust `wasm32-unknown-unknown` | 36,132 B (35.29 KB) | 109,045 B raw / 58,635 B gzipped | N/A | N/A |
+| Rust Release (`20,000` iterations) | 36,132 B (35.29 KB) | `otpx-cli` / `libotpx_core` | 25.04 µs | 86.67 µs |
+| Pure Swift 6 Release (`Package.swift`) | 36,132 B (35.29 KB) | Zero external dependencies | 59.12 µs | 69.46 µs |
+| Rust `wasm32-unknown-unknown` | 36,132 B (35.29 KB) | 110,769 B raw / 59,257 B gzipped | N/A | N/A |
 
 ## Build and test commands
 

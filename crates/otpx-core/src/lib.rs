@@ -120,6 +120,7 @@ impl Workspace {
         } else {
             scanner::scan_plain(body, self);
         }
+        scanner_plain::strip_reply(self);
         mask::build_mask(&self.subj_chars[..self.subj_len], &mut self.subj_mask);
         mask::build_mask(&self.body_chars[..self.body_len], &mut self.body_mask);
         candidates::extract_candidates(self, is_complete, bloom);

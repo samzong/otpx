@@ -23,6 +23,7 @@ public struct OTPXExtractor: Sendable {
         } else {
             otpxScanPlain(body, ws)
         }
+        stripReply(ws)
         otpxBuildMask(ws.subjChars, ws.subjLen, &ws.subjMask)
         otpxBuildMask(ws.bodyChars, ws.bodyLen, &ws.bodyMask)
 

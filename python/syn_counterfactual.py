@@ -37,6 +37,7 @@ def make_pair(rng: random.Random, index: int) -> list[Sample]:
     fresh = f"{cue}: {gold}"
     if lang == "ko":
         fresh = f"{brand} 로그인 인증번호는 {gold} 입니다."
+    html = family == "ref_table"
     if family == "card_tail":
         tail = rand_digits(rng, 4)
         while tail == gold:
@@ -88,12 +89,28 @@ def make_pair(rng: random.Random, index: int) -> list[Sample]:
         positive = f"{negative}. {fresh}"
     else:
         subject = f"Re: {cue} {old}"
-        negative = f"From: {brand}\nDate: 2026-01-01\n{cue}: {old}"
-        positive = f"{fresh}\n{negative}"
+        html = index // (5 * len(languages)) % 2 == 1
+        sender, date = {
+            "zh_cn": ("发件人", "发送时间"), "zh_tw": ("寄件者", "寄件日期"),
+            "de": ("Von", "Gesendet"), "fr": ("De", "Envoyé"),
+            "es": ("De", "Enviado"), "ja": ("差出人", "送信日時"),
+            "ko": ("보낸 사람", "보낸 날짜"), "pt": ("De", "Enviado"),
+            "it": ("Da", "Inviato"), "ru": ("От", "Отправлено"),
+            "ar": ("من", "تاريخ الإرسال"), "hi": ("प्रेषक", "दिनांक"),
+            "id": ("Dari", "Dikirim"), "vi": ("Từ", "Đã gửi"),
+            "tr": ("Kimden", "Gönderildi"), "en": ("From", "Date"),
+        }[lang]
+        lines = [f"{sender}: {brand}", f"{date}: 2026-01-01", f"{cue}: {old}"]
+        if html:
+            negative = "".join(f"<div>{line}</div>" for line in lines)
+            positive = f"<div>{fresh}</div>{negative}"
+        else:
+            negative = "\n".join(lines)
+            positive = f"{fresh}\n{negative}"
 
     return [
         Sample(id=f"pair_{index}_{kind}", group=domain, family=family, lang=lang, kind=kind,
                subject=subject, sender=f"security@{domain}", body=body,
-               is_html=family == "ref_table", is_complete=True, gold_code=code)
+               is_html=html, is_complete=True, gold_code=code)
         for kind, body, code in [("pos", positive, gold), ("neg", negative, None)]
     ]

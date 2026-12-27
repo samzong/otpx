@@ -32,7 +32,6 @@ private func isReplyCutoff(_ line: String) -> Bool {
     return isDashedReplyDivider(t)
         || t.hasPrefix("-----Original Message-----")
         || t.hasPrefix("---------- Forwarded message")
-        || (t.hasPrefix("On ") && (t.hasSuffix("wrote:") || t.hasSuffix("wrote：")))
         || t == "--"
 }
 
@@ -107,6 +106,40 @@ private func scanPlainLine(_ line: String, _ ws: OTPXWorkspace, _ style: UInt8, 
         }
     }
     return false
+}
+
+func stripReply(_ ws: OTPXWorkspace) {
+    var sender = false
+    for i in 0..<ws.blockCount {
+        let line = ws.bodyChars[Int(ws.blockStart[i])..<Int(ws.blockEnd[i])]
+        guard let colon = line.firstIndex(of: 58) else {
+            sender = false
+            continue
+        }
+        let key = line[..<colon]
+        let value = line[(colon + 1)...]
+        let field = (1...16).contains(key.count) && !value.isEmpty
+        var runs = 0
+        for j in line.indices.dropFirst() where !otpxIsDigit(line[j - 1]) && otpxIsDigit(line[j]) {
+            runs += 1
+        }
+        let header = sender && field ? String(decoding: key.map(otpxASCIILower), as: UTF32.self) : ""
+        let date = runs >= 3 && value.contains(where: { [45, 47, 46, 0x5E74].contains($0) })
+        let envelope = sender && field && (date || header == "sent" || header == "date")
+        let text = line.last == 58 ? String(decoding: line, as: UTF32.self) : ""
+        let shortIntro = text.hasPrefix("On ") && line.count(where: { $0 == 32 }) <= 3
+        let attribution = line.last == 58 && (runs > 0 || line.contains(64) || shortIntro)
+            && ["wrote:", "schrieb:", "a écrit :", "a écrit:", "escribió:", "写道:"].contains(where: text.hasSuffix)
+        if envelope || attribution {
+            ws.blockCount = envelope ? i - 1 : i
+            ws.bodyLen = Int(ws.blockStart[ws.blockCount])
+            ws.bodyTruncated = false
+            break
+        }
+        sender = field && ["From", "发件人", "寄件者", "差出人", "보낸 사람",
+            "Von", "De", "Da", "От", "من", "प्रेषक", "Dari", "Từ", "Kimden"]
+            .contains(String(decoding: key, as: UTF32.self))
+    }
 }
 
 func otpxScanPlain(_ input: String, _ ws: OTPXWorkspace) {

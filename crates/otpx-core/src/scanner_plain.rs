@@ -41,9 +41,6 @@ fn line_starts_quote(line: &str) -> bool {
     {
         return true;
     }
-    if t.starts_with("On ") && (t.ends_with("wrote:") || t.ends_with("wrote：")) {
-        return true;
-    }
     false
 }
 
@@ -52,7 +49,6 @@ fn is_reply_cutoff(line: &str) -> bool {
     is_dashed_reply_divider(t)
         || t.starts_with("-----Original Message-----")
         || t.starts_with("---------- Forwarded message")
-        || (t.starts_with("On ") && (t.ends_with("wrote:") || t.ends_with("wrote：")))
         || t == "--"
 }
 
@@ -130,6 +126,38 @@ fn scan_plain_line(line: &str, ws: &mut Workspace, style: u8, current_block: &mu
         i += ch.len_utf8();
     }
     false
+}
+
+pub fn strip_reply(ws: &mut Workspace) {
+    let mut sender = false;
+    for i in 0..ws.block_count {
+        let line = &ws.body_chars[ws.block_start[i] as usize..ws.block_end[i] as usize];
+        let Some(colon) = line.iter().position(|&c| c == ':') else {
+            sender = false;
+            continue;
+        };
+        let key = &line[..colon];
+        let value = &line[colon + 1..];
+        let field = (1..=16).contains(&colon) && !value.is_empty();
+        let runs = line.windows(2)
+            .filter(|p| !p[0].is_ascii_digit() && p[1].is_ascii_digit())
+            .count();
+        let date = runs >= 3 && value.iter().any(|c| matches!(c, '-' | '/' | '.' | '年'));
+        let envelope = sender && field && (date || is_same_lower(key, b"sent") || is_same_lower(key, b"date"));
+        let short_intro = line.starts_with(&['O', 'n', ' ']) && line.iter().filter(|&&c| c == ' ').count() <= 3;
+        let attribution = line.last() == Some(&':') && (runs > 0 || line.contains(&'@') || short_intro)
+            && ["wrote:", "schrieb:", "a écrit :", "a écrit:", "escribió:", "写道:"].iter()
+                .any(|end| line.iter().rev().copied().take(end.chars().count()).eq(end.chars().rev()));
+        if envelope || attribution {
+            ws.block_count = if envelope { i - 1 } else { i };
+            ws.body_len = ws.block_start[ws.block_count] as usize;
+            ws.body_truncated = false;
+            break;
+        }
+        sender = field && ["From", "发件人", "寄件者", "差出人", "보낸 사람",
+            "Von", "De", "Da", "От", "من", "प्रेषक", "Dari", "Từ", "Kimden"]
+            .iter().any(|name| key.iter().copied().eq(name.chars()));
+    }
 }
 
 pub fn scan_plain(input: &str, ws: &mut Workspace) {
