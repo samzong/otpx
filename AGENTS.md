@@ -8,6 +8,10 @@ Read `docs/SPECIFICATION.md` for the 56-feature layout, C FFI contract, and Vers
 Read `docs/TRAINING.md` for the two-stage out-of-fold trainer and calibration rules.
 Read `bench/README.md` for the `OTPBench` 30-language corpus and upstream license rules.
 
+Optimize correct-code recall at the fetch window the client uses.
+Keep wrong codes on positive mail (`fp_wrong`) and false positives on negative mail (`fp_neg`) separate.
+A wrong code costs more than an abstention. Protect both error counts when comparing recall.
+
 ## Production budgets and runtime parity
 
 Every code, feature, or model change must keep four hard production budgets.
@@ -15,9 +19,11 @@ If a change breaks any budget below, do not merge or release it.
 Rebuild the Apple package whenever runtime logic, the C interface, or the model changes.
 
 - Keep `artifacts/otpx.bin` under 50 KB (`36,132` bytes in the current `mlp12` release).
-- Keep release `p99` latency below 100 microseconds in Rust and Swift 6.
+- Keep release `p99` below 100 microseconds on the short Rust and Swift benchmarks. Read the Rust CLI result even when it exits successfully.
+  Report long-message latency separately. Once the short benchmarks pass, prioritize correct-code recall.
 - Keep zero external runtime dependencies. Swift links the bundled Rust static library and uses Foundation.
 - Keep bit-exact output and score parity between Rust and Swift on `tests/golden_vectors.json`.
+  The Swift tests allow a numeric tolerance of `1e-4`. Compare float bit patterns before claiming bit-exact scores.
 
 Keep scanning, masking, candidate generation, features, and scoring in `crates/otpx-core/src/`.
 Keep `swift/include/COTPX.h` in sync with the Swift entry points in `ffi.rs`.
@@ -33,7 +39,7 @@ Freeze reported bad cases as read-only evaluation probes first, and diagnose the
 - Put language-agnostic structure in Stage 1: DOM and table column topology, MIME reply quotes, and token span boundaries.
 - Put lexical and contextual disambiguation in Stage 2: hash context windows, smooth competition features, and cost-sensitive listwise training.
 - Teach new disambiguation patterns through multilingual counterfactual template families in `python/syn_*.py` or `bench/scripts/`.
-- Treat wrong-number extraction on an OTP email (`fp_wrong`) as worse than returning `nil` (`fn`).
+- Trace misses from fetch coverage through visible text, candidate generation and the decision gate before changing weights or thresholds.
 
 ## Data privacy, licenses, and model weights
 
@@ -88,10 +94,13 @@ swift test -c release
 ```
 
 When a change touches candidate generation, features, synthetic templates, `OTPBench`, or model weights, also run the benchmark gate.
-If `bench/data/test.jsonl` is absent locally, build it first with `uv run --project bench python bench/scripts/build_dataset.py`.
-Make sure that `fp_wrong` and `fp_neg` do not regress on the 6,000 held-out test records:
+Rebuild the splits before evaluation. Ignored JSONL files can survive a generator change.
+Compare the baseline and candidate on the same 6,000 test records at 4 KiB, 16 KiB and full body.
+Keep `fp_wrong` and `fp_neg` from increasing. Report exact and normalized results separately.
+If the dataset changes, rerun the baseline on the corrected split before attributing gains to the runtime.
 
 ```bash
+uv run --project bench python bench/scripts/build_dataset.py
 uv run --project bench python bench/scripts/validate_dataset.py
 uv run --project bench python bench/scripts/eval_baselines.py \
   --test bench/data/test.jsonl \

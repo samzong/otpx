@@ -24,7 +24,7 @@ Each property below describes the generated dataset built with seed `2026`.
 ### Splits by `source_project`
 
 The compiler assigns each upstream repository to one split only.
-This design measures generalization to unseen senders, CSS layouts, and HTML table structures.
+This split keeps test projects out of training. Repeated evaluation on these projects limits what the results tell us about new templates.
 The 17 upstream repositories map to the three splits below:
 
 - `train` (10 repositories, 14,400 records): `keycloak/keycloak`, `ory/kratos`, `appwrite/appwrite`, `go-gitea/gitea`, `pocketbase/pocketbase`, `wildbit/postmark-templates`, `sendgrid/email-templates`, `foundation/foundation-emails`, `laravel/framework`, `leemunroe/responsive-html-email-template`.
@@ -81,6 +81,8 @@ The `otpx_v2_joint` rows evaluate the frozen `mlp12` model (`../artifacts/otpx.b
 
 The model normalizes separators in grouped codes. This accounts for all 85 exact-match errors.
 The normalized evaluation counts 0 wrong codes and 4 false positives.
+The top-level `by_source_project` and `by_language` tables use exact strings.
+For example, the FusionAuth row counts 21 formatting differences as wrong codes. Use `normalized_code_match` for the overall normalized result.
 We compared candidate models on this split during development. Treat the results as regression checks.
 
 ### Trap-category false positive rate on `data/test.jsonl`
@@ -115,8 +117,20 @@ If the normalized code has no candidate, the report distinguishes an invisible p
 Otherwise, it checks the winning probability, the score margin, and the remaining policy rules in that order.
 The winner can differ from the expected candidate. Wrong predictions count separately as `fp_wrong`.
 
+| Window | Outside visible prefix | Missing candidate | Low probability | Total abstentions on positives |
+| --- | ---: | ---: | ---: | ---: |
+| 4 KiB | 1,042 | 3 | 58 | 1,103 |
+| 16 KiB | 116 | 2 | 58 | 176 |
+| Full body | 0 | 2 | 58 | 60 |
+
+All 60 full-body misses came from the FusionAuth plain-text shell. That shell accounted for 500 positive messages.
+All four false positives came from negated security alerts.
+Compare results by source before attributing an improvement to other templates or languages.
+On the corrected test split, `527b34a` recovered 500 positives that `6134f40` missed. All 500 used Saleor templates.
+
 ### Read-only 5-fold domain-disjoint CV on private labeled mail
 
+These results come from the training run at `e57af81`. They predate the runtime changes at `527b34a`.
 We ran 5-fold sender-domain-disjoint cross-validation against an out-of-repo audited inbox corpus (`170` positive across 103 domains and `5,755` negative across 1,034 domains).
 No personal email data enters this repository, and all threshold calibration ran strictly on out-of-fold predictions.
 The comparison uses the same sender groups across models.
@@ -134,6 +148,7 @@ Git tracks `templates/`, `data/PROVENANCE.json`, `schema/`, `scripts/`, and `rep
 Git ignores `data/train.jsonl`, `data/dev.jsonl`, and `data/test.jsonl` to keep the repository small.
 You rebuild those JSONL files deterministically with seed `2026` in about 14 seconds.
 
+Build the native library with `cargo build --release -p otpx-core` at the repository root.
 Run these commands from the `bench/` directory with `uv`:
 
 ```bash
@@ -177,6 +192,7 @@ The `bench/` directory contains these paths:
 - `scripts/wire_realism.py`: CSS, MSO XML, tracking URL, footer, quote, diff, and OTP generators.
 - `scripts/upstream_shells_auth.py`: Template shell loaders for the nine authentication repositories.
 - `scripts/upstream_shells.py`: Template shell loaders for the eight transactional repositories.
+- `scripts/visibility.py`: Visible text and inherited inline font sizes for generation, validation and baseline evaluation.
 - `scripts/build_dataset.py`: Deterministic dataset compiler with `source_project` splits.
 - `scripts/validate_dataset.py`: Automated quality and split-isolation gate.
 - `scripts/eval_baselines.py`: Baseline runners and metric evaluator.

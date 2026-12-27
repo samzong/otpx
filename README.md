@@ -2,13 +2,14 @@
 
 `otpx` stands for One-Time Password eXtractor.
 It is a zero-dependency embedded selective span ranker for email `Subject`, `From`, and raw MIME text parts (`text/plain` or unstripped `text/html`).
-When confidence is low, a candidate sits at a truncation boundary, or multiple codes compete, `otpx` abstains and returns `nil`.
+The goal is to return more correct codes without increasing wrong codes or false positives.
+The extractor drops incomplete boundary tokens. It returns `nil` when the winner fails the confidence, margin or quantity rules.
 
 | Metric | Result | Scope |
 | --- | --- | --- |
 | Model binary | 36,132 B (35.29 KB) | Frozen `mlp12` in `artifacts/otpx.bin` |
-| Unseen-domain 5-fold CV | 0 / 5,755 neg FP, 100.00% P@2%, 94.71% Rec | 1,083 labeled sender domains (`real_v2_verified`) |
-| Held-out `OTPBench` (`6,000`) | 95.19% norm P@2% vs 1.64% regex / 2.22% heuristic | 4 unseen open-source repos across 30 languages |
+| Unseen-domain 5-fold CV at `e57af81` | 0 / 5,755 neg FP, 100.00% P@2%, 94.71% Rec | 1,083 labeled sender domains (`real_v2_verified`) |
+| `OTPBench` regression set (6,000 messages) | 91.20% recall at 16 KiB, 97.00% on full bodies | Normalized codes across 30 languages, 0 wrong codes and 4 negative false positives at both windows |
 | Release benchmarks | 29.67 µs Rust `p99`, 28.54 µs Swift `p99` | Short inputs on Apple Silicon, 75 golden cases for parity |
 
 ## Overview
@@ -111,7 +112,8 @@ Per-domain caps keep single-domain concentration at 0.43% instead of 53.8%.
 An audit of raw IMAP byte windows shows that HTML `<head>` and `<style>` blocks reach 10,176 bytes at `p90` across all mail.
 Across OTP mail, those header blocks reach 7,337 bytes at `p90` and 11,346 bytes at maximum.
 Raising the raw fetch window from 4 KB to 16 KB lifts HTML-only OTP Oracle recall from 89.8% to 91.5%.
-It also lifts combined Subject-plus-Body Oracle recall from 98.8% to 100.0%, so IMAP clients must fetch 16,384 bytes per text part.
+Combined Subject-plus-Body Oracle recall rose from 98.8% to 100.0% on this corpus.
+Oracle recall measures whether the input contains the expected code. The extractor can still abstain.
 
 | Fetch Window | `Subject` Only | `text/plain` | `text/html` | `Subject + Body` | HTML-Only OTP (`n=59`) |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -119,6 +121,7 @@ It also lifts combined Subject-plus-Body Oracle recall from 98.8% to 100.0%, so 
 | 16 KB | 25.1% | 63.7% | 41.5% | 100.0% | 91.5% |
 | 32 KB / 64 KB | 25.1% | 63.7% | 41.5% | 100.0% | 91.5% |
 
+These private results describe the training run at `e57af81`. They predate the HTML visibility and sentence changes at `527b34a`.
 We ran 5-fold sender-domain grouped out-of-fold cross-validation across all 1,083 labeled real domains alongside 20,000 synthetic emails and 14,400 `OTPBench` training records.
 No validation sender domain ever appears in training.
 We compared three model families (`mlp12`, `linear`, and `gbdt32`) on shared 5-fold group out-of-fold hash features.
@@ -186,7 +189,7 @@ Both false positives occurred in Suite 5 (`r5x_voucher_fi` Finnish promo voucher
 When an email mixes OTP digits with strong billing, shipping, or multi-number signals, the abstention gate returns `nil`.
 The following limits include observations from the historical blind suites.
 
-- The current model abstained on 10 of 170 positive messages in unseen-domain validation. It can also abstain when a new code follows an expired one.
+- The five validation folds at `e57af81` missed 9 of 170 positive messages. The extractor can also abstain when a new code follows an expired one.
 - Zero-cue singleton sender templates that show a bare token with no OTP cue words in Subject or Body trigger abstention.
 - Out-of-distribution promotional voucher or regional negation phrasings absent from the training templates cause the two blind false positives (`2 / 131`).
 - Raw IMAP prefixes shorter than 16,384 bytes truncate CSS-heavy HTML mail before the body appears (`<head>` and `<style>` reach 10,176 bytes at `p90`).
@@ -202,7 +205,7 @@ Rust uses `opt-level = 3` for both the native library and the Apple archive.
 | Swift 6 | 2,000 | 24.04 µs | 28.54 µs |
 
 Long messages can exceed the 100 µs target.
-Across 6,000 OTPBench messages, Swift took 193 µs at `p99` for a 16 KiB window and 251 µs for full bodies.
+At `6134f40`, Swift processed 6,000 OTPBench messages. Its `p99` was 193 µs at 16 KiB and 251 µs for full bodies.
 These figures use the median of three runs and exclude file reads and JSON decoding.
 
 ## Build and test commands
@@ -218,13 +221,15 @@ swift test -c release
 ./target/release/otpx-cli bench 20000
 ```
 
-Run the offline training pipeline with `uv` after building the release Rust workspace.
+Build and validate the OTPBench splits before training. If `train.jsonl` is missing, the trainer skips OTPBench.
 `python/train.py` auto-detects `target/release/libotpx_core.dylib` on macOS, `libotpx_core.so` on Linux, and `otpx_core.dll` on Windows.
 Pass your out-of-repo sanitized JSONL files to include real inbox samples, or omit `--real-raw` and `--real-verified` to train on synthetic and `OTPBench` data only.
 The command writes `artifacts/otpx.bin` and a local summary. Rebuild the native library and Apple archive to embed the new weights.
 Read `docs/TRAINING.md` for the retraining playbook and `docs/SPECIFICATION.md` for the 56-feature, C FFI, and binary format specification.
 
 ```bash
+uv run --project bench python bench/scripts/build_dataset.py
+uv run --project bench python bench/scripts/validate_dataset.py
 uv run --with numpy --with scipy --with scikit-learn python python/train.py \
   --real-raw /path/to/private_raw.jsonl \
   --real-verified /path/to/private_verified.jsonl \
@@ -237,6 +242,7 @@ The command refreshes `bench/reports/benchmark_summary.json`.
 
 ```bash
 uv run --project bench python bench/scripts/build_dataset.py
+uv run --project bench python bench/scripts/validate_dataset.py
 uv run --project bench python bench/scripts/eval_baselines.py \
   --test bench/data/test.jsonl \
   --out bench/reports/benchmark_summary.json \
@@ -251,7 +257,10 @@ Add the repository root as a SwiftPM dependency and link the `OTPX` product.
 The package includes the Rust core and model. App developers do not need Rust.
 If you copied Swift sources into your app, remove those files and use the package instead.
 The package supports macOS 13 and iOS 16 or later.
-Set the IMAP `BODY.PEEK` fetch limit to 16,384 bytes so HTML emails with large `<head>` style blocks do not drop the verification code.
+Start with 16 KiB per text part. Pass `isComplete: false` for a partial body.
+On OTPBench, 116 of 2,000 positive messages still lacked a visible code at 16 KiB.
+If a partial input returns `nil`, the client can fetch more and retry with the combined, decoded prefix.
+The package does not fetch mail. OTPBench measures UTF-8 body bytes, which can differ from IMAP transfer bytes.
 
 ```swift
 import OTPX

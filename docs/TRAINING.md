@@ -11,12 +11,13 @@ Four production budgets constrain every model architecture and feature change.
 Any candidate model that breaks one of these budgets is ineligible for release:
 
 - Binary model size: `artifacts/otpx.bin` must stay under 50 KB (the frozen `mlp12` model is 36,132 bytes, or 35.29 KB).
-- Release latency: Rust (`otpx-cli bench 20000`) and Swift 6 (`swift test -c release`) must keep `p99` below 100 microseconds.
+- Release latency: Keep `p99` below 100 microseconds on the short Rust and Swift benchmarks. Record longer input measurements separately.
 - Zero external runtime dependencies: Swift links the bundled `#![no_std]` static library and uses Foundation.
 - Bit-exact parity: Rust and Swift must return identical predictions and scores across all 75 cases in `tests/golden_vectors.json`.
+  Swift tests compare scores with a tolerance of `1e-4`. They cannot prove bitwise equality.
 
 Training enforces zero train-serve skew by design.
-Python never re-implements HTML cleaning, text masking, candidate generation, or FNV-1a feature hashing.
+The trainer uses Rust for HTML cleaning, text masking, candidate generation and FNV-1a feature hashing.
 Instead, `python/train_ffi.py` loads the compiled Rust shared library (`libotpx_core.dylib` on macOS or `libotpx_core.so` on Linux) through `ctypes` and reads exact serving features.
 
 Real inbox data stays outside this repository at all times.
@@ -33,7 +34,8 @@ You can train an open-data-only model from the first two sources without private
 
 The modules `python/generate_synthetic.py`, `python/syn_helpers.py`, `python/syn_templates.py`, `python/syn_positive.py`, `python/syn_negative_a.py`, and `python/syn_negative_b.py` build deterministic multilingual emails using seed `2026`.
 The default command generates 6,800 positive and 13,200 negative counterfactual examples across 16 languages.
-Two family sets (`HOLDOUT_POS_FAMILIES` and `HOLDOUT_NEG_FAMILIES`) stay excluded from training and feed the `unseen_fam` generalization split.
+The candidate comparison excludes `HOLDOUT_POS_FAMILIES` and `HOLDOUT_NEG_FAMILIES` from its training split and evaluates them in `unseen_fam`.
+The final fit includes those families. Use fresh templates to assess the exported model independently.
 
 At the release counts, `syn_counterfactual.py` contributes 425 matched pairs across all 16 synthetic languages.
 Each pair keeps the sender and subject fixed and varies whether the body contains a usable code.
@@ -140,6 +142,20 @@ Calibration maximizes correct extractions, then favors a wider probability buffe
 If no threshold qualifies, the fold abstains on every message and production export skips that model.
 The 2% prior remains a reporting metric.
 
+## Before retraining
+
+Compare the current and proposed extractors on identical inputs at the same byte windows.
+Track normalized recall, wrong codes and negative false positives together. Inspect exact matches separately for formatting changes.
+Use the [OTPBench miss breakdown](../bench/README.md#imap-byte-window-ablation-on-datatestjsonl) to identify where the expected code disappears.
+
+1. Compare each truncated miss with the same message at full length. More training cannot recover text outside the input.
+2. If the visible code has no candidate, inspect scanning, masking and candidate boundaries.
+3. If the correct candidate exists, inspect the winner, probability, margin and quantity rule. Separate single candidates from competing candidates.
+4. Compare misses with correct predictions and negative twins across sources and languages. A low winning probability alone does not justify lowering the threshold.
+
+If scoring causes the misses, compare candidate models on new multilingual templates. Keep a separate set for final evaluation.
+Keep the calibration limits above. Repeat sender-disjoint validation before a release and record which runtime produced the results.
+
 ## Retraining and cross-language release workflow
 
 Run every command below from the repository root.
@@ -153,10 +169,12 @@ Rust embeds `artifacts/otpx.bin` directly at compile time through `include_bytes
 cargo build --release --workspace
 ```
 
-2. Build the deterministic `OTPBench` JSONL splits if `bench/data/train.jsonl` and `bench/data/test.jsonl` are not present:
+2. Rebuild and validate the splits. Old JSONL files can survive a generator change.
+   If `train.jsonl` is missing, the loader skips OTPBench. For a joint run, confirm that `otpbench_train_docs` equals 14,400 in the summary.
 
 ```bash
 uv run --project bench python bench/scripts/build_dataset.py
+uv run --project bench python bench/scripts/validate_dataset.py
 ```
 
 3. Train on open data or supply private files outside the repository. The release command selects the MLP.
@@ -185,7 +203,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin aarch64-apple-ios aar
 bash swift/build-xcframework.sh
 ```
 
-5. Refresh the Rust reference. Run the parity, latency, and OTPBench tests.
+5. Refresh the Rust reference. Run the parity, latency, and OTPBench tests. Read the Rust `p99_us` value even if the CLI exits successfully.
 
 ```bash
 ./target/release/otpx-cli check-golden tests/golden_vectors.json
