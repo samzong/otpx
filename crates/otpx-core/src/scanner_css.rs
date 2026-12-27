@@ -238,6 +238,23 @@ fn parse_css_number(val: &[u8]) -> Option<(f32, &[u8], &[u8])> {
     Some((num, &val[ustart..i], &val[i..]))
 }
 
+fn trim_css(mut value: &[u8]) -> &[u8] {
+    value = trim_ascii(value);
+    while let Some(rest) = value.strip_prefix(b"/*") {
+        let Some(end) = rest.windows(2).position(|pair| pair == b"*/") else {
+            return &[];
+        };
+        value = trim_ascii(&rest[end + 2..]);
+    }
+    while let Some(rest) = value.strip_suffix(b"*/") {
+        let Some(start) = rest.windows(2).rposition(|pair| pair == b"/*") else {
+            break;
+        };
+        value = trim_ascii(&rest[..start]);
+    }
+    value
+}
+
 fn font_pixels(value: &[u8], parent: f32) -> Option<f32> {
     let (size, unit, rest) = parse_css_number(value)?;
     if size < 0.0 || !rest.is_empty() {
@@ -281,8 +298,8 @@ fn apply_style_attr(style_val: &[u8], flags: &mut u8, hidden: &mut bool, font_px
         let Some(colon) = decl.iter().position(|&b| b == b':') else {
             continue;
         };
-        let prop = trim_ascii(&decl[..colon]);
-        let val = trim_ascii(&decl[colon + 1..]);
+        let prop = trim_css(&decl[..colon]);
+        let val = trim_css(&decl[colon + 1..]);
         if eq_ignore_ascii_case(prop, b"display") {
             let v = first_token(val);
             if eq_ignore_ascii_case(v, b"none") {
@@ -317,8 +334,8 @@ fn apply_style_attr(style_val: &[u8], flags: &mut u8, hidden: &mut bool, font_px
             }
         } else if prop.eq_ignore_ascii_case(b"font") || prop.eq_ignore_ascii_case(b"font-size") {
             let mut parts = val.splitn(2, |&b| b == b'!');
-            let value = trim_ascii(parts.next().unwrap_or_default());
-            let priority = match parts.next().map(trim_ascii) {
+            let value = trim_css(parts.next().unwrap_or_default());
+            let priority = match parts.next().map(trim_css) {
                 Some(p) if p.eq_ignore_ascii_case(b"important") => FontPriority::Important,
                 Some(_) => continue,
                 None => FontPriority::Normal,

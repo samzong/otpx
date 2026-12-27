@@ -5,6 +5,7 @@ import re
 from bs4 import BeautifulSoup, NavigableString, Tag
 
 NON_VISIBLE_TAGS = {"script", "style", "head", "title", "template", "xml", "svg", "noscript", "blockquote"}
+CSS_COMMENT = re.compile(r"/\*.*?\*/", re.S)
 HIDDEN_STYLE = re.compile(
     r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?)\s*(?:!important\s*)?(?:;|$)",
     re.I,
@@ -18,7 +19,7 @@ FONT_SIZE = re.compile(
 def font_pixels(style: str, parent: float) -> float:
     pixels = parent
     important = False
-    for match in FONT_SIZE.finditer(style):
+    for match in FONT_SIZE.finditer(CSS_COMMENT.sub(" ", style)):
         value, unit, priority = match.groups()
         if important and not priority:
             continue
