@@ -69,7 +69,7 @@ def eval_real_cv_from_folds(
             score_fn = lambda X, ww=w, bb=b: score_batch_linear(X, ww, bb)
 
         tr_preds = compute_doc_predictions(store, tr_all, tr_c, tr_logits, nl)
-        pt, mt, _ = calibrate_thresholds_from_preds(tr_preds, store=store, target_prec=0.999, prior=0.02, strict_zero_neg_fp=False)
+        pt, mt, _ = calibrate_thresholds_from_preds(tr_preds, store=store)
 
         va_logits = score_fn(X_va) if len(va_c) > 0 else np.empty(0, dtype=np.float64)
         va_preds = compute_doc_predictions(store, val_real, va_c, va_logits, nl)

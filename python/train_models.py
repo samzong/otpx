@@ -9,10 +9,20 @@ from train_ffi import DocStore, MLP_HIDDEN, NUM_DENSE
 from train_hash import adaptive_real_weights
 
 
-def prepare_listwise_packed(store: DocStore, doc_indices: np.ndarray, c_idx: np.ndarray, X_cand: np.ndarray):
+def prepare_listwise_packed(
+    store: DocStore,
+    doc_indices: np.ndarray,
+    c_idx: np.ndarray,
+    X_cand: np.ndarray,
+    *,
+    real_positive: float = 1.0,
+    real_negative: float = 1.0,
+):
     c_pos = np.full(store.n_cands, -1, dtype=np.int32)
     c_pos[c_idx] = np.arange(len(c_idx), dtype=np.int32)
     w_rp, w_rn = adaptive_real_weights(store, doc_indices, syn_neg_wt=2.4)
+    w_rp *= real_positive
+    w_rn *= real_negative
 
     x_list = []
     starts = []
@@ -58,6 +68,12 @@ def prepare_listwise_packed(store: DocStore, doc_indices: np.ndarray, c_idx: np.
     return X, starts_arr, doc_id_arr, wts_arr, pos_rows_arr, pos_doc_mask, is_neg_arr
 
 
+def _cost_adjusted_logits(logits, doc_ids, pos_doc_mask, pos_rows):
+    wrong = pos_doc_mask[doc_ids]
+    wrong[pos_rows] = False
+    return logits + wrong * np.log(4.0)
+
+
 def _listwise_loss_grad_logits(
     logits: np.ndarray,
     null_logit: float,
@@ -68,6 +84,7 @@ def _listwise_loss_grad_logits(
     pos_doc_mask: np.ndarray,
     is_neg_arr: np.ndarray,
 ) -> tuple[float, np.ndarray, float]:
+    logits = _cost_adjusted_logits(logits, doc_ids, pos_doc_mask, pos_rows)
     doc_max = np.maximum(null_logit, np.maximum.reduceat(logits, starts))
     exps = np.exp(logits - doc_max[doc_ids])
     exp_n = np.exp(null_logit - doc_max)
@@ -87,12 +104,14 @@ def _listwise_loss_grad_logits(
     return loss, d_logits, g_null
 
 
+POS_BOUNDED = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 27, 28, 30, 31, 32, 33, 34, 35, 38, 39, 40, 41, 43, 47, 53}
+NEG_BOUNDED = {10, 12, 22, 29, 36, 37, 46, 48, 49, 50, 51, 52}
+
+
 def fit_listwise_linear(store: DocStore, doc_indices: np.ndarray, c_idx: np.ndarray, X_cand: np.ndarray, l2: float = 2.0):
     X, starts, doc_ids, wts, pos_rows, pos_doc_mask, is_neg_arr = prepare_listwise_packed(store, doc_indices, c_idx, X_cand)
     inv_w = 1.0 / max(1.0, float(np.sum(wts)))
 
-    pos_bounded = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 27, 28, 30, 31, 32, 33, 34, 35, 38, 39, 40, 41, 43, 47, 53}
-    neg_bounded = {10, 12, 22, 29, 36, 37, 46, 48, 49, 50, 51, 52}
     bounds = []
     for i in range(NUM_DENSE):
         if i == 54:
@@ -101,9 +120,9 @@ def fit_listwise_linear(store: DocStore, doc_indices: np.ndarray, c_idx: np.ndar
             bounds.append((0.0, 1.2))
         elif i == 16:
             bounds.append((-0.75, 0.0))
-        elif i in pos_bounded:
+        elif i in POS_BOUNDED:
             bounds.append((0.0, None))
-        elif i in neg_bounded:
+        elif i in NEG_BOUNDED:
             bounds.append((None, 0.0))
         else:
             bounds.append((None, None))
@@ -128,7 +147,9 @@ def fit_listwise_linear(store: DocStore, doc_indices: np.ndarray, c_idx: np.ndar
 
 
 def fit_listwise_mlp12(store: DocStore, doc_indices: np.ndarray, c_idx: np.ndarray, X_cand: np.ndarray, l2: float = 4.0, seed: int = 42):
-    X, starts, doc_ids, wts, pos_rows, pos_doc_mask, is_neg_arr = prepare_listwise_packed(store, doc_indices, c_idx, X_cand)
+    X, starts, doc_ids, wts, pos_rows, pos_doc_mask, is_neg_arr = prepare_listwise_packed(
+        store, doc_indices, c_idx, X_cand, real_positive=16.0, real_negative=4.0
+    )
     inv_w = 1.0 / max(1.0, float(np.sum(wts)))
     rng = np.random.default_rng(seed)
 
@@ -168,7 +189,19 @@ def fit_listwise_mlp12(store: DocStore, doc_indices: np.ndarray, c_idx: np.ndarr
     p0 = np.zeros(n_tot, dtype=np.float64)
     p0[:n_w1] = rng.normal(0.0, 0.08, size=n_w1)
     p0[n_w1 + n_b1:n_w1 + n_b1 + n_w2] = rng.normal(0.0, 0.12, size=n_w2)
-    res = minimize(loss_and_grad, p0, method="L-BFGS-B", jac=True, options={"maxiter": 250})
+    increasing = (0.0, None)
+    decreasing = (None, 0.0)
+    bounds = [(None, None)] * n_tot
+    for unit in range(MLP_HIDDEN):
+        weight = n_w1 + n_b1 + unit
+        up, down = (increasing, decreasing) if p0[weight] > 0 else (decreasing, increasing)
+        bounds[weight] = up
+        bounds[unit * NUM_DENSE + 54] = (0.0, 0.0)
+        for index in POS_BOUNDED:
+            bounds[unit * NUM_DENSE + index] = up
+        for index in NEG_BOUNDED:
+            bounds[unit * NUM_DENSE + index] = down
+    res = minimize(loss_and_grad, p0, method="L-BFGS-B", jac=True, bounds=bounds, options={"maxiter": 250})
     w1, b1, w2, b2, nl = unpack(res.x)
     return w1.tolist(), b1.tolist(), w2.tolist(), float(b2), float(nl)
 
@@ -234,7 +267,7 @@ def _best_split_binned(
 
 
 def fit_listwise_gbdt(store: DocStore, doc_indices: np.ndarray, c_idx: np.ndarray, X_cand: np.ndarray, num_trees: int = 32, max_depth: int = 3, lr: float = 0.20, l2: float = 4.0):
-    X_all, starts, doc_ids, wts, pos_rows, _, is_neg_arr = prepare_listwise_packed(store, doc_indices, c_idx, X_cand)
+    X_all, starts, doc_ids, wts, pos_rows, pos_doc_mask, is_neg_arr = prepare_listwise_packed(store, doc_indices, c_idx, X_cand)
     X_f32 = X_all.astype(np.float32)
     n = len(X_f32)
     thrs_list: list[np.ndarray] = []
@@ -257,8 +290,9 @@ def fit_listwise_gbdt(store: DocStore, doc_indices: np.ndarray, c_idx: np.ndarra
     all_idxs = np.arange(n, dtype=np.int32)
 
     for _ in range(num_trees):
-        doc_max = np.maximum(null_logit, np.maximum.reduceat(raw, starts))
-        exps = np.exp(raw - doc_max[doc_ids])
+        adjusted = _cost_adjusted_logits(raw, doc_ids, pos_doc_mask, pos_rows)
+        doc_max = np.maximum(null_logit, np.maximum.reduceat(adjusted, starts))
+        exps = np.exp(adjusted - doc_max[doc_ids])
         exp_n = np.exp(null_logit - doc_max)
         Z = exp_n + np.add.reduceat(exps, starts)
         probs = exps / Z[doc_ids]

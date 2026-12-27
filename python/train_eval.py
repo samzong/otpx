@@ -44,7 +44,9 @@ def compute_doc_predictions(store: DocStore, doc_indices: np.ndarray, c_idx: np.
         z = math.exp(null_logit - m) + float(np.sum(np.exp(ls - m)))
         prob = math.exp(s1 - m) / z if z > 0.0 else 0.0
         margin = 1e30 if k <= 1 else (s1 - s2)
-        c1 = store.cand_codes[s + bi]
+        leader = store.struct_X[s + bi]
+        quantity = leader[13] > 0 and leader[49] > 0 and leader[27] == 0
+        c1 = None if quantity else store.cand_codes[s + bi]
         preds.append((di, c1, prob, margin, k, is_pos, is_pos and (c1 == gold)))
     return preds
 
@@ -126,16 +128,12 @@ def eval_preds(preds, prob_thr: float, margin_thr: float) -> dict:
 def calibrate_thresholds_from_preds(
     preds,
     store: DocStore | None = None,
-    target_prec: float = 0.999,
-    prior: float = 0.02,
-    strict_zero_neg_fp: bool = False,
 ):
     rows = [
         (prob, margin, k, is_pos, is_ok, bool(store.is_real[di]) if store is not None else False)
         for di, c1, prob, margin, k, is_pos, is_ok in preds
         if c1 is not None
     ]
-    n_pos = max(1, sum(1 for r in preds if r[5]))
     n_neg = max(1, sum(1 for r in preds if not r[5]))
     n_real_pos = sum(1 for r in preds if r[5] and store is not None and bool(store.is_real[r[0]]))
     n_real_neg = sum(1 for r in preds if (not r[5]) and store is not None and bool(store.is_real[r[0]]))
@@ -143,78 +141,39 @@ def calibrate_thresholds_from_preds(
     use_real_cal = (store is not None) and (n_real_pos > 0) and (n_real_neg > 0)
 
     neg_probs = [r[0] for r in rows if (not r[4]) and ((not use_real_cal) or r[5])]
-    cand_probs = [round(float(x), 4) for x in np.linspace(0.75, 0.90, 31)]
+    cand_probs = [round(float(x), 4) for x in np.linspace(0.90, 0.94, 9)]
+    cand_probs.extend([0.95, 0.98, 0.99, 0.995, 0.999, 0.9999])
     cand_margins = [0.5, 1.0, 1.5, 2.0]
 
     def _safety_margin(pt_val: float) -> float:
         below = [p for p in neg_probs if p < pt_val]
-        return min(pt_val - (max(below) if below else 0.75), 0.04)
+        return min(pt_val - (max(below) if below else 0.86), 0.04)
 
-    grid = []
-    best_fallback = None
+    best = None
     for pt in cand_probs:
         safety_buf = _safety_margin(pt)
         for mt in cand_margins:
-            tp = fp_w = fp_n = tp_r = fp_rw = fp_rn = fp_sn = 0
-            for prob, margin, k, is_pos, is_ok, is_r in rows:
-                if prob >= pt and (k <= 1 or margin >= mt):
-                    if is_ok:
-                        tp += 1
-                        if is_r:
-                            tp_r += 1
-                    elif is_pos:
-                        fp_w += 1
-                        if is_r:
-                            fp_rw += 1
-                    else:
-                        fp_n += 1
-                        if is_r:
-                            fp_rn += 1
-                        else:
-                            fp_sn += 1
-            if use_real_cal:
-                rec = tp_r / n_real_pos
-                wrong = fp_rw / n_real_pos
-                fpr = fp_rn / n_real_neg
-                syn_fpr = fp_sn / n_syn_neg
-                syn_ok = syn_fpr <= 0.0025
-                fp_gate = fp_rn == 0
+            correct = background_fp = 0
+            for prob, margin, k, is_pos, is_ok, is_real in rows:
+                if prob < pt or (k > 1 and margin < mt):
+                    continue
+                if use_real_cal and not is_real:
+                    background_fp += not is_pos
+                elif not is_ok:
+                    break
+                else:
+                    correct += 1
             else:
-                rec = tp / n_pos
-                wrong = fp_w / n_pos
-                fpr = fp_n / n_neg
-                syn_ok = True
-                fp_gate = fp_n == 0
-            den = prior * (rec + wrong) + (1.0 - prior) * fpr
-            p_cal = (prior * rec / den) if (den > 0 and rec > 0) else 0.0
-            grid.append((rec, p_cal, pt, mt, syn_ok, fp_gate, safety_buf))
-            if best_fallback is None or (syn_ok, p_cal, rec, -pt) > (best_fallback[4], best_fallback[0], best_fallback[1], -best_fallback[2]):
-                best_fallback = (p_cal, rec, pt, mt, syn_ok)
+                if correct and background_fp / n_syn_neg <= 0.0025:
+                    score = (correct, safety_buf, mt, -pt)
+                    if best is None or score > best:
+                        best = score
 
-    picked = None
-    tiers = [target_prec] + [t for t in (0.995, 0.990, 0.980) if t < target_prec]
-    for t_prec in tiers:
-        feasible = [
-            (rec, p_cal, pt, mt, safety_buf)
-            for rec, p_cal, pt, mt, syn_ok, fp_gate, safety_buf in grid
-            if rec > 0 and syn_ok and p_cal >= t_prec and (not strict_zero_neg_fp or fp_gate)
-        ]
-        if feasible:
-            max_rec = max(r for r, _, _, _, _ in feasible)
-            near_best = [x for x in feasible if x[0] >= max_rec - 0.004]
-            _, _, pt, mt, _ = max(
-                near_best,
-                key=lambda x: (round(x[1], 4), round(x[0], 3), round(x[4], 4), x[3], -x[2]),
-            )
-            picked = (pt, mt)
-            break
-
-    if picked is not None:
-        pt, mt = picked
-    elif strict_zero_neg_fp:
-        return calibrate_thresholds_from_preds(preds, store=store, target_prec=target_prec, prior=prior, strict_zero_neg_fp=False)
+    if best is None:
+        pt, mt = 1.01, 2.0
     else:
-        _, _, pt, mt, _ = best_fallback
+        _, _, mt, neg_pt = best
+        pt = -neg_pt
     return float(pt), float(mt), eval_preds(preds, pt, mt)
 
 

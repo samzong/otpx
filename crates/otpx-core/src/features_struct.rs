@@ -195,23 +195,21 @@ const OTP_CUE_PATS: &[&str] = &[
 ];
 
 fn has_adjacent_amount_unit_time(chars: &[char], start: usize, end: usize) -> bool {
-    let ls = start.saturating_sub(6);
-    let re = (end + 8).min(chars.len());
-    for i in ls..start {
-        if matches!(chars[i], '$' | '€' | '£' | '¥' | '₹' | '₩' | '₽') {
-            return true;
-        }
+    let mut left = start;
+    while left > 0 && chars[left - 1] == ' ' {
+        left -= 1;
     }
-    for i in end..re {
-        if matches!(chars[i], '%' | '元' | '円' | '원' | '年' | '月' | '日') {
-            return true;
-        }
+    if left > 0 && matches!(chars[left - 1], '$' | '€' | '£' | '¥' | '₹' | '₩' | '₽') {
+        return true;
     }
     let mut r = end;
     while r < chars.len() && chars[r] == ' ' {
         r += 1;
     }
     if r < chars.len() {
+        if matches!(chars[r], '%' | '元' | '円' | '원' | '年' | '月' | '日') {
+            return true;
+        }
         let right = &chars[r..];
         const UNITS: &[&str] = &[
             "px", "em", "pt", "ms", "kb", "mb", "gb", "utc", "gmt", "usd", "eur", "gbp", "jpy",

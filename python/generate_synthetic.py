@@ -3,8 +3,10 @@ from __future__ import annotations
 import argparse
 import json
 import random
+from dataclasses import asdict
 from pathlib import Path
 
+from syn_counterfactual import make_pair
 from syn_helpers import (
     BRANDS, HOLDOUT_NEG_FAMILIES, HOLDOUT_POS_FAMILIES, Sample,
     make_noise, rand_digits,
@@ -65,10 +67,14 @@ def make_negative(rng: random.Random, idx: int) -> Sample:
 def generate_dataset(n_pos: int = 4200, n_neg: int = 8400, seed: int = 2026) -> list[Sample]:
     rng = random.Random(seed)
     items: list[Sample] = []
+    pairs = min(n_pos // 16, n_neg)
     for i in range(n_pos):
         items.append(make_positive(rng, i))
-    for i in range(n_neg):
+    items = items[:n_pos - pairs]
+    for i in range(n_neg - pairs):
         items.append(make_negative(rng, i))
+    for i in range(pairs):
+        items.extend(make_pair(rng, i))
     rng.shuffle(items)
     return items
 

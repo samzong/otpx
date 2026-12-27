@@ -321,7 +321,7 @@ def main(argv: list[str] | None = None) -> int:
     lp.add_argument("--output", type=Path, required=True)
     lp.add_argument("--overwrite", action="store_true")
     ep = sub.add_parser("eval")
-    ep.add_argument("--input", type=Path, required=True)
+    ep.add_argument("--input", "--corpus", type=Path, required=True)
     ep.add_argument("--dylib", default="auto")
     ep.add_argument("--model", type=Path, default=Path(__file__).resolve().parents[1] / "artifacts" / "otpx.bin")
     args = ap.parse_args(argv)

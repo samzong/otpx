@@ -71,12 +71,12 @@ The `otpx_v2_joint` rows evaluate the frozen `mlp12` model (`../artifacts/otpx.b
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `naive_6digit_regex` | Exact / Norm | 30.52% | 69.95% | 73.85% | 231 | 2,954 | 1.89% |
 | `keyword_proximity_heuristic` | Exact / Norm | 42.85% | 72.40% | 46.53% | 70 | 1,861 | 3.07% |
-| `otpx_v2_joint` (`mlp12`, frozen) | Exact raw | 95.25% | 87.15% | 0.175% | 80 | 7 | 87.39% |
-| `otpx_v2_joint` (`mlp12`, frozen) | Normalized | 99.62% | 91.15% | 0.175% | 0 | 7 | 91.40% |
+| `otpx_v2_joint` (`mlp12`, frozen) | Exact raw | 95.21% | 88.40% | 0.175% | 82 | 7 | 87.46% |
+| `otpx_v2_joint` (`mlp12`, frozen) | Normalized | 99.62% | 92.50% | 0.175% | 0 | 7 | 91.52% |
 
-All 80 exact-match `fp_wrong` cases on `otpx_v2_joint` come from `grouped` codes where `otpx` strips the hyphen or space separator.
-Under `normalized_code_match`, all 80 match the gold string and `wrong_code_rate` drops to `0.00%`.
-Remaining false negatives come mainly from unseen `saleor/saleor` order-styled verification layouts (`159 / 177`).
+The model normalizes separators in grouped codes. This accounts for all 82 exact-match errors.
+The normalized evaluation counts 0 wrong codes and 7 false positives.
+We compared candidate models on this split during development. Treat the results as regression checks.
 
 ### Trap-category false positive rate on `data/test.jsonl`
 
@@ -86,8 +86,8 @@ Frozen `otpx_v2_joint` (`mlp12`) achieves zero false positives on four of the si
 
 | Trap category | `naive_6digit_regex` | `keyword_proximity_heuristic` | `otpx_v2_joint` (`mlp12`) |
 | --- | ---: | ---: | ---: |
-| `negated_security_alert` | 74.96% (500/667) | 71.81% (479/667) | 0.75% (5/667) |
-| `commerce_billing_refund` | 100.00% (667/667) | 38.98% (260/667) | 0.30% (2/667) |
+| `negated_security_alert` | 74.96% (500/667) | 71.81% (479/667) | 1.05% (7/667) |
+| `commerce_billing_refund` | 100.00% (667/667) | 38.98% (260/667) | 0.00% (0/667) |
 | `magic_link_only` | 53.37% (356/667) | 27.44% (183/667) | 0.00% (0/667) |
 | `meeting_passcode` | 74.96% (500/667) | 29.24% (195/667) | 0.00% (0/667) |
 | `dev_ci_diff_log` | 100.00% (666/666) | 77.33% (515/666) | 0.00% (0/666) |
@@ -101,22 +101,22 @@ Reading 16,384 bytes more than doubles normalized recall compared to 4,096 bytes
 
 | Fetch window | Exact recall | Normalized recall | FPR | Normalized precision at 2% prior |
 | --- | ---: | ---: | ---: | ---: |
-| 4,096 bytes | 35.70% (714/2,000) | 37.65% (753/2,000) | 0.025% | 96.85% |
-| 16,384 bytes | 79.75% (1,595/2,000) | 83.50% (1,670/2,000) | 0.175% | 90.69% |
-| Full body | 87.15% (1,743/2,000) | 91.15% (1,823/2,000) | 0.175% | 91.40% |
+| 4,096 bytes | 34.20% (684/2,000) | 36.10% (722/2,000) | 0.050% | 93.64% |
+| 16,384 bytes | 80.65% (1,613/2,000) | 84.50% (1,690/2,000) | 0.175% | 90.79% |
+| Full body | 88.40% (1,768/2,000) | 92.50% (1,850/2,000) | 0.175% | 91.52% |
 
 ### Read-only 5-fold domain-disjoint CV on private labeled mail
 
 We ran 5-fold sender-domain-disjoint cross-validation against an out-of-repo audited inbox corpus (`170` positive across 103 domains and `5,755` negative across 1,034 domains).
 No personal email data enters this repository, and all threshold calibration ran strictly on out-of-fold predictions.
-Adding `OTPBench train` alongside `mlp12` reduced real negative false positives from 2 to 0 while keeping recall at 94.71%.
+The comparison uses the same sender groups across models.
 
 | Model and training mix | TP | Wrong code | Neg FP | FN | Precision | Recall | FPR | Precision at 2% prior |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `linear` without `OTPBench train` | 162 | 0 | 2 | 8 | 98.78% | 95.29% | 0.0348% | 98.24% |
-| `linear` with `OTPBench train` | 162 | 0 | 1 | 8 | 99.39% | 95.29% | 0.0174% | 99.11% |
-| `gbdt32` with `OTPBench train` | 159 | 0 | 1 | 11 | 99.38% | 93.53% | 0.0174% | 99.10% |
-| `mlp12` with `OTPBench train` (frozen) | 161 | 0 | 0 | 9 | 100.00% | 94.71% | 0.0000% | 100.00% |
+| `linear` without `OTPBench train` | 150 | 0 | 0 | 20 | 100.00% | 88.24% | 0.0000% | 100.00% |
+| `linear` with `OTPBench train` | 149 | 0 | 0 | 21 | 100.00% | 87.65% | 0.0000% | 100.00% |
+| `gbdt32` with `OTPBench train` | 150 | 0 | 0 | 20 | 100.00% | 88.24% | 0.0000% | 100.00% |
+| `mlp12` with `OTPBench train` (frozen) | 160 | 0 | 0 | 10 | 100.00% | 94.12% | 0.0000% | 100.00% |
 
 ## Commands
 

@@ -77,7 +77,7 @@ The table below lists every dense index in exact order:
 | --- | --- | --- |
 | `0..5` | `h_subject`, `h_mail_intent`, `h_left`, `h_right`, `h_surround_blocks`, `h_in_block` | Normalized `Int8` hash channel scores |
 | `6..7` | `local_hash_sum`, `total_hash_sum` | `h0 + h2 + h3 + h4 + h5`, and `local_hash_sum + h1` |
-| `8..10` | `is_best_local_hash`, `local_hash_gap_to_second`, `higher_hash_frac` | Top local hash indicator, gap to runner-up clamped to `[-6, 6]`, fraction of candidates scoring higher |
+| `8..10` | `local_proximity`, `local_hash_gap_to_second`, `mean_deficit` | One minus the deficit to the leader, signed gap to the best other candidate clamped to `[-6, 6]`, and mean deficit to all other candidates. Each deficit is `clamp(other - current, 0, 1)`. A single candidate gets `(1, 0, 0)`. |
 | `11..12` | `code_len`, `abs_len_diff_6` | Candidate length `len`, and `|len - 6|` |
 | `13..17` | `is_pure_digit`, `is_grouped`, `is_alnum_upper`, `is_alpha_mixed`, `is_title_case` | Candidate shape indicators |
 | `18..22` | `leading_zero`, `unique_ratio`, `switch_ratio`, `digit_ratio`, `looks_year_or_round` | Leading `0`, unique character ratio, class switch ratio, digit share, year (`1900..2099`) or round multiple |
@@ -90,6 +90,9 @@ The table below lists every dense index in exact order:
 | `48..49` | `adjacent_id_prefix`, `adjacent_amount_unit_time` | Preceding `#` or ID phrase within 36 chars, or adjacent currency, unit, or time token |
 | `50..53` | `local_negation`, `doc_has_meeting`, `doc_has_commerce_dev`, `local_otp_cue` | Multilingual cue flags over subject, first 420 body chars, and 96-char candidate window |
 | `54..55` | `is_html`, `is_complete` | MIME format flag and truncation completeness flag |
+
+The decision gate checks the top candidate after scoring. An inline numeric quantity (13 and 49 set, 27 clear) cannot win.
+The extractor keeps the scores and returns no code when the winner is a quantity.
 
 ## Binary model format specification
 
@@ -109,8 +112,8 @@ Both `ModelView::parse` in Rust and `OTPXModel` in Swift reject invalid magic by
 | `18..20` | 2 B | `u16` | `max_depth` | `0` (`3` for `gbdt32`) |
 | `20..24` | 4 B | `f32` | `hash_scale` | Quantization scale `max_abs / 127.0` |
 | `24..28` | 4 B | `f32` | `base_score` | `0.0` |
-| `28..32` | 4 B | `f32` | `null_logit` | `0.42433` |
-| `32..36` | 4 B | `f32` | `prob_threshold` | `0.750` |
+| `28..32` | 4 B | `f32` | `null_logit` | `-0.56221` |
+| `32..36` | 4 B | `f32` | `prob_threshold` | `0.900` |
 | `36..40` | 4 B | `f32` | `margin_threshold` | `2.000` |
 | `40..42` | 2 B | `u16` | `bloom_bytes` | `512` |
 | `42..44` | 2 B | `u16` | `bloom_k` | `4` |

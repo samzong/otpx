@@ -596,6 +596,43 @@
         "77120534",
         "482913"
       ]
+    },
+    {
+      "id": "guard_tail",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "Your one-time passcode for your card ending in 4821 is 482913. It expires in 5 minutes.",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "482913",
+      "expect_candidates": [
+        "4821",
+        "482913"
+      ]
+    },
+    {
+      "id": "guard_expiry",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "Your code is below. It expires in 1800 seconds.",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": [
+        "1800"
+      ]
+    },
+    {
+      "id": "guard_expired",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "Your previous code was 771205 and has expired.",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": [
+        "771205"
+      ]
     }
   ]
 }
