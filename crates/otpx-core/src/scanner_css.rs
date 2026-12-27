@@ -238,19 +238,35 @@ fn parse_css_number(val: &[u8]) -> Option<(f32, &[u8], &[u8])> {
     Some((num, &val[ustart..i], &val[i..]))
 }
 
-fn trim_css(mut value: &[u8]) -> &[u8] {
+fn split_css(input: &[u8], delimiter: u8) -> (&[u8], Option<&[u8]>) {
+    let mut end = 0;
+    let mut i = 0;
+    while i < input.len() {
+        if input[i] == delimiter {
+            return (&input[..end], Some(trim_css_start(&input[i + 1..])));
+        }
+        if input[i..].starts_with(b"/*") {
+            let Some(len) = input[i + 2..].windows(2).position(|pair| pair == b"*/") else {
+                break;
+            };
+            i += len + 4;
+            continue;
+        }
+        if !input[i].is_ascii_whitespace() {
+            end = i + 1;
+        }
+        i += 1;
+    }
+    (&input[..end], None)
+}
+
+fn trim_css_start(mut value: &[u8]) -> &[u8] {
     value = trim_ascii(value);
     while let Some(rest) = value.strip_prefix(b"/*") {
         let Some(end) = rest.windows(2).position(|pair| pair == b"*/") else {
             return &[];
         };
         value = trim_ascii(&rest[end + 2..]);
-    }
-    while let Some(rest) = value.strip_suffix(b"*/") {
-        let Some(start) = rest.windows(2).rposition(|pair| pair == b"/*") else {
-            break;
-        };
-        value = trim_ascii(&rest[..start]);
     }
     value
 }
@@ -294,12 +310,13 @@ pub(crate) struct HiddenClass {
 fn apply_style_attr(style_val: &[u8], flags: &mut u8, hidden: &mut bool, font_px: &mut f32) -> FontPriority {
     let parent = *font_px;
     let mut font = FontPriority::Unset;
-    for decl in style_val.split(|&b| b == b';') {
-        let Some(colon) = decl.iter().position(|&b| b == b':') else {
+    let mut rest = Some(trim_css_start(style_val));
+    while let Some(style) = rest {
+        let (decl, next) = split_css(style, b';');
+        rest = next;
+        let (prop, Some(val)) = split_css(decl, b':') else {
             continue;
         };
-        let prop = trim_css(&decl[..colon]);
-        let val = trim_css(&decl[colon + 1..]);
         if eq_ignore_ascii_case(prop, b"display") {
             let v = first_token(val);
             if eq_ignore_ascii_case(v, b"none") {
@@ -333,9 +350,8 @@ fn apply_style_attr(style_val: &[u8], flags: &mut u8, hidden: &mut bool, font_px
                 }
             }
         } else if prop.eq_ignore_ascii_case(b"font") || prop.eq_ignore_ascii_case(b"font-size") {
-            let mut parts = val.splitn(2, |&b| b == b'!');
-            let value = trim_css(parts.next().unwrap_or_default());
-            let priority = match parts.next().map(trim_css) {
+            let (value, suffix) = split_css(val, b'!');
+            let priority = match suffix {
                 Some(p) if p.eq_ignore_ascii_case(b"important") => FontPriority::Important,
                 Some(_) => continue,
                 None => FontPriority::Normal,
