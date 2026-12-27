@@ -40,21 +40,35 @@ extension OTPXExtractor {
 
     func tryGrouped(_ c: [UInt32], _ n: Int, _ i: Int) -> (Int, [UInt8])? {
         for g in [3, 4] {
-            let total = g * 2 + 1
-            if i + total <= n {
-                let sep = c[i + g]
-                if sep != 0x20 && sep != 0x2D { continue }
+            guard i + g < n, otpxIsDigit(c[i]) else { continue }
+            var second = i + g
+            while second < n && c[second] == 0x20 {
+                second += 1
+            }
+            guard second < n else { continue }
+            let ambiguous = c[second] == 0x2F || c[second] == 0x7C
+            if ambiguous || c[second] == 0x2D {
+                second += 1
+                while second < n && c[second] == 0x20 {
+                    second += 1
+                }
+            }
+            let total = second + g - i
+            if second > i + g && i + total <= n {
                 if i > 0 && (otpxIsAlnum(c[i - 1]) || c[i - 1] == 0x2D) { continue }
                 if i + total < n && (otpxIsAlnum(c[i + total]) || c[i + total] == 0x2D) { continue }
                 var ok = true
                 for k in 0..<g {
-                    if !otpxIsDigit(c[i + k]) || !otpxIsDigit(c[i + g + 1 + k]) { ok = false; break }
+                    if !otpxIsDigit(c[i + k]) || !otpxIsDigit(c[second + k]) { ok = false; break }
+                }
+                if ok && ambiguous {
+                    return (second + g, [])
                 }
                 if ok {
                     var out: [UInt8] = []
                     out.reserveCapacity(g * 2)
                     for k in 0..<g { out.append(UInt8(c[i + k])) }
-                    for k in 0..<g { out.append(UInt8(c[i + g + 1 + k])) }
+                    for k in 0..<g { out.append(UInt8(c[second + k])) }
                     return (i + total, out)
                 }
             }
@@ -213,7 +227,7 @@ extension OTPXExtractor {
         while i < n {
             if !otpxIsAlnum(chars[i]) { i += 1; continue }
             if let (end, gb) = tryGrouped(chars, n, i) {
-                if otpxAnyMasked(mask, i, end) || (truncEnd && end >= n) {
+                if gb.isEmpty || otpxAnyMasked(mask, i, end) || (truncEnd && end >= n) {
                     i = end
                     continue
                 }

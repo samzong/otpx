@@ -461,6 +461,102 @@
       "is_html": false,
       "is_complete": true,
       "expect_code": "70418826"
+    },
+    {
+      "id": "guard_dash",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "Your code is 4829 - 1375",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "48291375",
+      "expect_candidates": [
+        "48291375"
+      ]
+    },
+    {
+      "id": "guard_en",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "Your code is 4829 – 1375",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "48291375",
+      "expect_candidates": [
+        "48291375"
+      ]
+    },
+    {
+      "id": "guard_slash",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "Your code is 4829 / 1375",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_bar",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "Your code is 4829 | 1375",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_subject_external_re",
+      "subject": "[EXT] Re: Your verification code is 771205",
+      "from": "security@nova.example",
+      "body": "Thank you.",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_sent",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "Thanks\nFrom: Test <test@nova.example>\nSent: Friday\nYour code is 771205.",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_divrplyfwdmsg",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "<div id=\"divRplyFwdMsg\">From: Test</div><div>Your code is 771205.</div>",
+      "is_html": true,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_wrote",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "<div>On Friday wrote:<br>Your code is 771205.</div>",
+      "is_html": true,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_fresh",
+      "subject": "Re: Your verification code is 771205",
+      "from": "security@nova.example",
+      "body": "Your verification code is 482913.\nFrom: Test\nSent: Friday\nYour code is 771205.",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "482913",
+      "expect_candidates": [
+        "482913"
+      ]
     }
   ]
 }

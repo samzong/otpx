@@ -390,7 +390,7 @@ func collectHiddenCSSClasses(_ css: ArraySlice<UInt8>, _ out: inout [UInt32]) {
     }
 }
 
-func parseTagAttrs(_ attr: ArraySlice<UInt8>, _ tagName: String, _ flags: inout UInt8, _ hidden: inout Bool, _ hiddenClasses: [UInt32]) {
+func parseTagAttrs(_ attr: ArraySlice<UInt8>, _ tagName: String, _ flags: inout UInt8, _ hidden: inout Bool, _ hiddenClasses: [UInt32]) -> Bool {
     var i = attr.startIndex
     let n = attr.endIndex
     while i < n {
@@ -418,6 +418,10 @@ func parseTagAttrs(_ attr: ArraySlice<UInt8>, _ tagName: String, _ flags: inout 
             let vs = i
             while i < n && !isASCIIWS(attr[i]) { i += 1 }
             val = attr[vs..<i]
+        }
+        if eqCI(aname, Array("id".utf8)) &&
+            (eqCI(val, Array("divrplyfwdmsg".utf8)) || eqCI(val, Array("appendonsend".utf8))) {
+            return true
         }
         if eqCI(aname, Array("style".utf8)) {
             applyStyleAttr(val, &flags, &hidden)
@@ -449,4 +453,5 @@ func parseTagAttrs(_ attr: ArraySlice<UInt8>, _ tagName: String, _ flags: inout 
             if ["6", "7", "+3", "+4"].contains(v) { flags |= OTPXConst.flagXLargeFont }
         }
     }
+    return false
 }

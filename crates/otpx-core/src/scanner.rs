@@ -303,6 +303,10 @@ pub fn scan_html(input: &str, ws: &mut Workspace) {
                 i += 1;
             }
             if !hidden {
+                let text = trim_ascii(&bytes[start..i]);
+                if text.starts_with(b"On ") && (text.ends_with(b"wrote:") || text.ends_with("wrote：".as_bytes())) {
+                    break;
+                }
                 scan_text_bytes(&bytes[start..i], ws, cur_flags, &mut current_block, &mut block_open);
                 if ws.body_len >= MAX_TEXT_CHARS && i < n {
                     ws.body_truncated = true;
@@ -492,7 +496,9 @@ pub fn scan_html(input: &str, ws: &mut Workspace) {
         } else {
             &[]
         };
-        parse_tag_attrs(attrs, name, &mut flags, &mut frame_hidden, &hidden_classes[..hidden_class_count]);
+        if parse_tag_attrs(attrs, name, &mut flags, &mut frame_hidden, &hidden_classes[..hidden_class_count]) && !hidden {
+            break;
+        }
 
         if sp < MAX_STACK {
             stack[sp] = StackFrame {

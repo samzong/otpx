@@ -302,12 +302,22 @@ fn try_grouped_digit(
 ) -> Option<(usize, u8)> {
     let n = chars.len();
     for g in [3usize, 4usize] {
-        let total = g * 2 + 1;
-        if i + total <= n {
-            let sep = chars[i + g];
-            if sep != ' ' && sep != '-' {
-                continue;
+        if i + g >= n || !is_ascii_digit(chars[i]) {
+            continue;
+        }
+        let mut second = i + g;
+        while second < n && chars[second] == ' ' {
+            second += 1;
+        }
+        let ambiguous = matches!(chars.get(second), Some('/' | '|'));
+        if ambiguous || chars.get(second) == Some(&'-') {
+            second += 1;
+            while second < n && chars[second] == ' ' {
+                second += 1;
             }
+        }
+        let total = second + g - i;
+        if second > i + g && i + total <= n {
             if i > 0 && (is_ascii_alnum(chars[i - 1]) || chars[i - 1] == '-') {
                 continue;
             }
@@ -316,15 +326,18 @@ fn try_grouped_digit(
             }
             let mut ok = true;
             for k in 0..g {
-                if !is_ascii_digit(chars[i + k]) || !is_ascii_digit(chars[i + g + 1 + k]) {
+                if !is_ascii_digit(chars[i + k]) || !is_ascii_digit(chars[second + k]) {
                     ok = false;
                     break;
                 }
             }
+            if ok && ambiguous {
+                return Some((second + g, 0));
+            }
             if ok {
                 for k in 0..g {
                     out_bytes[k] = chars[i + k] as u8;
-                    out_bytes[g + k] = chars[i + g + 1 + k] as u8;
+                    out_bytes[g + k] = chars[second + k] as u8;
                 }
                 return Some((i + total, (g * 2) as u8));
             }
@@ -447,7 +460,7 @@ fn scan_candidates_in_slice(
                 any_masked(&ws.body_mask, i, end)
             };
             let cut = truncated_end && end >= n;
-            if masked || cut {
+            if clen == 0 || masked || cut {
                 i = end;
                 continue;
             }
