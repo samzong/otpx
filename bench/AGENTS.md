@@ -6,7 +6,7 @@ Read `../AGENTS.md` for repository-wide `otpx` runtime budgets and read `README.
 
 ## Split isolation and license invariants
 
-Every change inside `bench/` must keep five hard dataset invariants.
+Every change inside `bench/` must keep these dataset invariants.
 If a change breaks any rule below, `scripts/validate_dataset.py` fails or the benchmark loses validity.
 Do not bypass or weaken rules in `scripts/validate_dataset.py`:
 
@@ -14,6 +14,8 @@ Do not bypass or weaken rules in `scripts/validate_dataset.py`:
 - Assign each `source_project` to one split only (`train`, `dev`, or `test`) with zero HTML skeleton overlap across splits.
 - Never move the four held-out `test` repositories (`authelia/authelia`, `FusionAuth/fusionauth-localization`, `saleor/saleor`, `TedGoas/Cerberus`) into `train` or `dev`.
 - Keep two counterfactual negative twins per positive email (`TWINS_PER_POS = 2`) with zero gold-code leakage.
+- Use the same template shell and readable content slot for each positive and its twins.
+- Require exactly one visible occurrence of the expected code in each positive body. Never append a missing answer. Fix the template or generator.
 - Keep `data/*.jsonl` out of Git and track only `templates/`, `data/PROVENANCE.json`, `THIRD_PARTY_NOTICES.md`, `schema/`, `scripts/`, and `reports/`.
 
 ## Add an upstream template repository
@@ -41,7 +43,10 @@ Update the matching module below and rebuild from seed `2026`:
 ## Verification gate
 
 Run these commands from the `bench/` directory with `uv` after any template, locale, generator, or schema change.
-Make sure that `error_count` equals `0` in `reports/validation_report.json`.
+Require zero validation errors, including `gold_missing_errors` and `gold_duplicate_errors`.
+Use `scripts/visibility.py` for benchmark visibility. It approximates inline styles and does not render email.
+For each window, compare the sum of `miss_reasons` with `fn`. Report new and resolved errors separately.
+Use test results for regression checks. Reserve fresh templates for independent evaluation before claiming broader gains.
 If you evaluate `otpx`, build the release Rust library at the repository root first with `cargo build --release -p otpx-core`:
 
 ```bash
