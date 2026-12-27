@@ -32,7 +32,6 @@ __pycache__/
 *.py[cod]
 .venv/
 .pytest_cache/
-*.wasm
 *.dylib
 *.so
 *.a

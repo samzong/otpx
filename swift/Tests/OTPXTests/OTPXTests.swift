@@ -38,6 +38,8 @@ final class OTPXTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
+        let model = try Data(contentsOf: pkgRoot.appendingPathComponent("artifacts/otpx.bin"))
+        XCTAssertTrue(model.elementsEqual(OTPXWeights.modelBytes))
         let goldenURL = pkgRoot.appendingPathComponent("tests/golden_vectors.json")
         let goldenData = try Data(contentsOf: goldenURL)
         let golden = try JSONDecoder().decode(GoldenFile.self, from: goldenData)
@@ -81,6 +83,16 @@ final class OTPXTests: XCTestCase {
                 XCTAssertEqual(res.firstDense[i], ref.first_dense[i], accuracy: 1e-4, "dense[\(i)] mismatch for \(c.id)")
             }
         }
+    }
+
+    func testCustomModelControlsAbstention() throws {
+        var bytes = OTPXWeights.modelBytes
+        bytes.replaceSubrange(32..<36, with: withUnsafeBytes(of: Float(2).bitPattern.littleEndian, Array.init))
+        let custom = try OTPXExtractor(modelBytes: bytes)
+        let standard = try OTPXExtractor()
+        let body = "Your verification code is 482913."
+        XCTAssertEqual(standard.extract(subject: "", body: body, isHTML: false, isComplete: true).code, "482913")
+        XCTAssertNil(custom.extract(subject: "", body: body, isHTML: false, isComplete: true).code)
     }
 
     func testSubMillisecondLatency() throws {

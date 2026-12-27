@@ -6,14 +6,14 @@ Read `docs/SPECIFICATION.md` alongside this guide for exact C FFI signatures, ha
 
 ## System contracts and budgets
 
-`otpx` is a selective one-time password (OTP) span ranker embedded across Rust, Swift 6, and WebAssembly.
-Three hard production budgets constrain every model architecture and feature change.
+`otpx` ranks one-time password spans in Rust and exposes the same engine to Swift 6.
+Four production budgets constrain every model architecture and feature change.
 Any candidate model that breaks one of these budgets is ineligible for release:
 
 - Binary model size: `artifacts/otpx.bin` must stay under 50 KB (the frozen `mlp12` model is 36,132 bytes, or 35.29 KB).
-- Release latency: both Rust (`otpx-cli bench 20000`) and pure Swift 6 (`swift test -c release`) must keep `p99` below 100 microseconds.
-- Zero runtime dependencies: `crates/otpx-core` builds with `#![no_std]`, and `swift/Sources/OTPX` uses only the Swift standard library and `Foundation`.
-- Bit-exact cross-language parity: Rust, Swift 6, and WebAssembly must return identical predictions and scores across all 75 cases in `tests/golden_vectors.json`.
+- Release latency: Rust (`otpx-cli bench 20000`) and Swift 6 (`swift test -c release`) must keep `p99` below 100 microseconds.
+- Zero external runtime dependencies: Swift links the bundled `#![no_std]` static library and uses Foundation.
+- Bit-exact parity: Rust and Swift must return identical predictions and scores across all 75 cases in `tests/golden_vectors.json`.
 
 Training enforces zero train-serve skew by design.
 Python never re-implements HTML cleaning, text masking, candidate generation, or FNV-1a feature hashing.
@@ -143,8 +143,8 @@ The 2% prior remains a reporting metric.
 ## Retraining and cross-language release workflow
 
 Run every command below from the repository root.
-Make sure that Rust (`cargo` with target `wasm32-unknown-unknown`), `uv`, Node.js 22.18+, and Xcode Swift 6 are installed on your host before you start.
-Each training run writes two tracked outputs (`artifacts/otpx.bin` and `swift/Sources/OTPX/OTPXWeights.swift`) plus a gitignored local diagnostic summary (`artifacts/otpx.bin.summary.json`).
+Use Rust and `uv` for training. The Apple build also requires Xcode with Swift 6 and the five Rust targets below.
+Each training run writes `artifacts/otpx.bin` and a local diagnostic summary. Use `--out-swift` only for a standalone export outside the package.
 Rust embeds `artifacts/otpx.bin` directly at compile time through `include_bytes!` in `crates/otpx-core/src/weights.rs`.
 
 1. Build the release Rust library that Python loads through C FFI:
@@ -159,7 +159,7 @@ cargo build --release --workspace
 uv run --project bench python bench/scripts/build_dataset.py
 ```
 
-3. Train and export models using open data only, or add `--real-verified` and `--real-raw` to include private out-of-repo inbox data. The release command selects the MLP to match the binary embedded in all three runtimes.
+3. Train on open data or supply private files outside the repository. The release command selects the MLP.
 
 ```bash
 uv run --with numpy --with scipy --with scikit-learn python python/train.py \
@@ -175,20 +175,21 @@ uv run --with numpy --with scipy --with scikit-learn python python/train.py \
   --syn-pos 6800 --syn-neg 13200 --buckets 32768
 ```
 
-4. Rebuild Rust and WebAssembly so the updated `artifacts/otpx.bin` compiles into every binary:
+4. Rebuild the native libraries and the Swift package. The Apple build uses the Cargo release profile with `opt-level = 3`.
+   The script packages static libraries for macOS, iOS devices, and the iOS Simulator. It embeds the model once per architecture.
 
 ```bash
 cargo check -p otpx-core --no-default-features --release
 cargo build --release --workspace
-cargo build -p otpx-wasm --target wasm32-unknown-unknown --release
+rustup target add aarch64-apple-darwin x86_64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+bash swift/build-xcframework.sh
 ```
 
-5. Run golden-vector tests, refresh `contracts/rust_reference.json`, and run WebAssembly, Swift 6, latency, and `OTPBench` gates:
+5. Refresh the Rust reference. Run the parity, latency, and OTPBench tests.
 
 ```bash
 ./target/release/otpx-cli check-golden tests/golden_vectors.json
 ./target/release/otpx-cli dump-golden tests/golden_vectors.json > contracts/rust_reference.json
-node ts/verify_wasm.mjs target/wasm32-unknown-unknown/release/otpx_wasm.wasm tests/golden_vectors.json contracts/rust_reference.json
 swift test -c release
 ./target/release/otpx-cli bench 20000
 uv run --project bench python bench/scripts/eval_baselines.py \
@@ -199,20 +200,17 @@ uv run --project bench python bench/scripts/eval_baselines.py \
   --otpx-name otpx_v2_joint
 ```
 
-If `otpx-cli check-golden`, `verify_wasm.mjs`, or `swift test -c release` fails, do not ship the model.
+If a build or test fails, do not ship the model.
 Inspect the score delta in `contracts/rust_reference.json` first to separate weight drift from Rust-Swift parity drift.
 
 ## Safe modification checklist and pitfalls
 
-Changes to Stage-1 parsing, candidate generation, dense features, or model scoring require lockstep updates across Rust and Swift.
-If you touch only Rust, `swift test -c release` will fail on `testCrossLanguageParityWithRust`.
-Follow this ownership map whenever you extend the engine:
+Change the runtime in `crates/otpx-core`. Rebuild `swift/COTPX.xcframework.zip` after any change to the core, C headers, or model.
+Use the same Rust and Xcode versions to compare archive bytes. Run the Swift tests against the rebuilt package.
 
-- HTML and plain-text scanning: update `crates/otpx-core/src/{scanner,scanner_css,scanner_plain}.rs` and `swift/Sources/OTPX/{OTPXScanner,OTPXScannerCSS,OTPXScannerPlain}.swift` together.
-- Noise masking and candidate generation: update `crates/otpx-core/src/{mask,mask_patterns,candidates}.rs` and `swift/Sources/OTPX/{OTPXMask,OTPXCandidates}.swift` together.
-- Dense features and scoring: update `crates/otpx-core/src/{features,features_struct,model}.rs` and `swift/Sources/OTPX/{OTPXHashFeatures,OTPXStructFeatures,OTPXModel,OTPXExtractor}.swift` together.
+- C interface: keep `swift/include/COTPX.h` and `crates/otpx-core/src/ffi.rs` in sync.
 - Feature vector length (`NUM_DENSE`): update `NUM_DENSE` in `features.rs`, `OTPXCore.swift`, and `train_ffi.py`, and bump `MODEL_VERSION` if old binaries must be rejected.
-- Bloom filter word list: edit `python/bloom_words.py` and retrain so the updated 512-byte bitset is written into `artifacts/otpx.bin` and `OTPXWeights.swift`.
+- Bloom filter word list: edit `python/bloom_words.py`, retrain the model, and rebuild the Apple archive.
 - Golden contract vectors: edit `tests/golden_vectors.json`, then regenerate `contracts/rust_reference.json`.
 - Hard negative traps or new languages: add paired counterfactual templates to `python/syn_positive.py`, `python/syn_negative_a.py`, or `python/syn_negative_b.py`.
 

@@ -9,15 +9,15 @@ When confidence is low, a candidate sits at a truncation boundary, or multiple c
 | Model binary | 36,132 B (35.29 KB) | Frozen `mlp12` in `artifacts/otpx.bin` |
 | Unseen-domain 5-fold CV | 0 / 5,755 neg FP, 100.00% P@2%, 94.71% Rec | 1,083 labeled sender domains (`real_v2_verified`) |
 | Held-out `OTPBench` (`6,000`) | 93.47% norm P@2% vs 1.89% regex / 3.07% heuristic | 4 unseen open-source repos across 30 languages |
-| Latency and parity | 82.00 µs Rust `p99`, 64.75 µs Swift 6 `p99` | `#![no_std]` Rust, Swift 6, WASM `75/75` bit-exact |
+| Release benchmarks | 29.67 µs Rust `p99`, 28.54 µs Swift `p99` | Short inputs on Apple Silicon, 75 golden cases for parity |
 
 ## Overview
 
 The Rust crate `crates/otpx-core` is the single source of truth for scanning, masking, candidate generation, feature extraction, and scoring.
 It builds with `#![no_std]` and zero external dependencies.
-It exports a C ABI (`cdylib` and `staticlib`) alongside a separate WebAssembly crate (`crates/otpx-wasm`).
-The Swift 6 package in `Package.swift` and `swift/Sources/OTPX` implements the same algorithm with zero external dependencies for direct embedding in macOS and iOS mail clients.
-All three runtimes match bit for bit on all 75 test cases in `tests/golden_vectors.json`.
+It exports a C interface for native clients and Python training.
+The Swift 6 package calls the same engine through a bundled static XCFramework for macOS and iOS.
+The package preserves the public Swift API. The WebAssembly target and TypeScript loader are no longer available.
 
 The canonical model file is `artifacts/otpx.bin` (36,132 bytes, or 35.29 KB).
 Version 2 of the binary format stores a 512-byte Bloom filter and 32,768 `Int8` signed FNV-1a hash weights.
@@ -63,7 +63,7 @@ flowchart LR
     end
 
     S4 -. "otpx_prepare (45 struct + raw hashes)" .-> FFI
-    Cal -. "artifacts/otpx.bin + OTPXWeights.swift" .-> MLP
+    Cal -. "artifacts/otpx.bin" .-> MLP
 ```
 
 The frozen `artifacts/otpx.bin` binary packs four contiguous little-endian regions with zero runtime heap allocation:
@@ -94,10 +94,8 @@ All real email corpora stay in an isolated out-of-repo directory with mode `0700
 The repository contains these top-level directories:
 
 - `crates/otpx-core`: Zero-dependency `#![no_std]` Rust core, C ABI, and embedded `src/weights.rs`.
-- `crates/otpx-wasm`: Zero-dependency `wasm32-unknown-unknown` build target for JavaScript and TypeScript hosts.
 - `crates/otpx-cli`: Command-line tool for golden-vector tests, reference dumps, and latency benchmarks.
-- `Package.swift` and `swift`: Zero-dependency Swift 6 package (`OTPX`) with cross-language parity and latency tests.
-- `ts`: Zero-dependency TypeScript WebAssembly loader and Node.js parity script (`ts/verify_wasm.mjs`).
+- `Package.swift` and `swift`: Swift 6 API, C headers, Apple archive, build script, and parity tests.
 - `python`: Bloom filter builder, 16-language counterfactual data generator, and leak-free out-of-fold trainer (`python/train.py`).
 - `bench`: License-clean 30-language `OTPBench` dataset generator, templates, and evaluation scripts.
 - `docs`: Model training playbook (`docs/TRAINING.md`) and feature, FFI, and binary specification (`docs/SPECIFICATION.md`).
@@ -194,30 +192,27 @@ The following limits include observations from the historical blind suites.
 
 ## Performance and binary size
 
-All latency measurements ran in release mode on Apple Silicon with the frozen 36,132-byte `mlp12` model.
-Both the Rust core and the pure Swift 6 package stay below the 100-microsecond `p99` target.
-The raw WebAssembly module is 110,974 bytes because stable Rust keeps panic location strings and bounds checks without `build-std` or `wasm-opt`.
-The gzipped WebAssembly size is 58,909 bytes.
+The release benchmarks use the 36,132-byte `mlp12` model on Apple Silicon.
+Rust uses `opt-level = 3` for both the native library and the Apple archive.
 
-| Target | Model Size | Artifact Size | `p50` | `p99` |
-| --- | ---: | ---: | ---: | ---: |
-| Rust Release (`20,000` iterations) | 36,132 B (35.29 KB) | `otpx-cli` / `libotpx_core` | 23.92 µs | 82.00 µs |
-| Pure Swift 6 Release (`Package.swift`) | 36,132 B (35.29 KB) | Zero external dependencies | 55.17 µs | 64.75 µs |
-| Rust `wasm32-unknown-unknown` | 36,132 B (35.29 KB) | 110,974 B raw / 58,909 B gzipped | N/A | N/A |
+| Short input benchmark | Iterations | `p50` | `p99` |
+| --- | ---: | ---: | ---: |
+| Rust CLI | 20,000 | 8.42 µs | 29.67 µs |
+| Swift 6 | 2,000 | 24.04 µs | 28.54 µs |
+
+Long messages can exceed the 100 µs target.
+Across 6,000 OTPBench messages, Swift took 193 µs at `p99` for a 16 KiB window and 251 µs for full bodies.
+These figures use the median of three runs and exclude file reads and JSON decoding.
 
 ## Build and test commands
 
-Run these commands from the repository root to build all three targets and make sure that cross-language parity holds.
-Make sure that Rust (`cargo` with the `wasm32-unknown-unknown` target), Node.js 22.18+, and Xcode Swift 6 are available on your host before you run them.
-The Swift test command runs from the root `Package.swift` manifest, and the final command runs the 20,000-iteration Rust latency benchmark.
+Run the commands below from the repository root with Rust and Xcode Swift 6.
+For changes to the core or weights, [rebuild the Apple archive](docs/TRAINING.md#retraining-and-cross-language-release-workflow) before testing Swift.
 
 ```bash
 cargo check -p otpx-core --no-default-features --release
 cargo build --release --workspace
-cargo build -p otpx-wasm --target wasm32-unknown-unknown --release
 ./target/release/otpx-cli check-golden tests/golden_vectors.json
-./target/release/otpx-cli dump-golden tests/golden_vectors.json > contracts/rust_reference.json
-node ts/verify_wasm.mjs target/wasm32-unknown-unknown/release/otpx_wasm.wasm tests/golden_vectors.json contracts/rust_reference.json
 swift test -c release
 ./target/release/otpx-cli bench 20000
 ```
@@ -225,7 +220,7 @@ swift test -c release
 Run the offline training pipeline with `uv` after building the release Rust workspace.
 `python/train.py` auto-detects `target/release/libotpx_core.dylib` on macOS, `libotpx_core.so` on Linux, and `otpx_core.dll` on Windows.
 Pass your out-of-repo sanitized JSONL files to include real inbox samples, or omit `--real-raw` and `--real-verified` to train on synthetic and `OTPBench` data only.
-The command writes `artifacts/otpx.bin` (embedded directly by Rust `include_bytes!`) and `swift/Sources/OTPX/OTPXWeights.swift`, plus a gitignored local summary report.
+The command writes `artifacts/otpx.bin` and a local summary. Rebuild the native library and Apple archive to embed the new weights.
 Read `docs/TRAINING.md` for the retraining playbook and `docs/SPECIFICATION.md` for the 56-feature, C FFI, and binary format specification.
 
 ```bash
@@ -251,8 +246,10 @@ uv run --project bench python bench/scripts/eval_baselines.py \
 
 ## Integrating OTPX into Swift apps
 
-Add the repository root (`Package.swift`) as a local SwiftPM dependency, or copy `swift/Sources/OTPX/` directly into the target app.
-The Swift package uses `Sendable` types and requires zero external dependencies.
+Add the repository root as a SwiftPM dependency and link the `OTPX` product.
+The package includes the Rust core and model. App developers do not need Rust.
+If you copied Swift sources into your app, remove those files and use the package instead.
+The package supports macOS 13 and iOS 16 or later.
 Set the IMAP `BODY.PEEK` fetch limit to 16,384 bytes so HTML emails with large `<head>` style blocks do not drop the verification code.
 
 ```swift

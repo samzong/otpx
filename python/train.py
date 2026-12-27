@@ -40,7 +40,7 @@ def main() -> None:
     ap.add_argument("--syn-neg", type=int, default=13200)
     ap.add_argument("--buckets", type=int, default=32768)
     ap.add_argument("--out-bin", default="artifacts/otpx.bin")
-    ap.add_argument("--out-swift", default="swift/Sources/OTPX/OTPXWeights.swift")
+    ap.add_argument("--out-swift", help="Optional standalone Swift weights file outside the package")
     ap.add_argument("--candidates-dir", default="")
     ap.add_argument("--force-winner", choices=["auto", "linear", "mlp12", "gbdt32"], default="auto")
     args = ap.parse_args()
@@ -264,7 +264,8 @@ def main() -> None:
     out_bin = Path(args.out_bin)
     out_bin.parent.mkdir(parents=True, exist_ok=True)
     out_bin.write_bytes(blob)
-    write_swift_weights(blob, Path(args.out_swift))
+    if args.out_swift:
+        write_swift_weights(blob, Path(args.out_swift))
 
     summary = {
         "version": MODEL_VERSION,

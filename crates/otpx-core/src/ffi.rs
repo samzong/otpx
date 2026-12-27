@@ -1,20 +1,15 @@
-#[cfg(not(target_arch = "wasm32"))]
 use crate::candidates::MAX_CODE_LEN;
-#[cfg(not(target_arch = "wasm32"))]
 use crate::features::{
     finalize_hash_features, for_each_candidate_hash, for_each_mail_intent_hash, NUM_CHANNELS,
     NUM_DENSE,
 };
-#[cfg(not(target_arch = "wasm32"))]
 use crate::model::ModelView;
-#[cfg(not(target_arch = "wasm32"))]
 use crate::weights::DEFAULT_MODEL_BYTES;
-#[cfg(not(target_arch = "wasm32"))]
 use crate::MAX_CANDIDATES;
-#[cfg(not(target_arch = "wasm32"))]
 use crate::Workspace;
 
-#[cfg(not(target_arch = "wasm32"))]
+const _: () = assert!(MAX_CODE_LEN == 12 && NUM_DENSE == 56);
+
 #[repr(C)]
 pub struct OtpxResult {
     pub code: [u8; MAX_CODE_LEN],
@@ -27,13 +22,26 @@ pub struct OtpxResult {
     pub prob: f32,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[no_mangle]
 pub extern "C" fn otpx_workspace_size() -> usize {
     core::mem::size_of::<Workspace>()
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[no_mangle]
+pub extern "C" fn otpx_workspace_alignment() -> usize {
+    core::mem::align_of::<Workspace>()
+}
+
+#[no_mangle]
+pub extern "C" fn otpx_model_data() -> *const u8 {
+    DEFAULT_MODEL_BYTES.as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn otpx_model_size() -> usize {
+    DEFAULT_MODEL_BYTES.len()
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn otpx_workspace_init(ws: *mut Workspace) {
     if !ws.is_null() {
@@ -41,7 +49,6 @@ pub unsafe extern "C" fn otpx_workspace_init(ws: *mut Workspace) {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 unsafe fn bytes_to_str<'a>(ptr: *const u8, len: usize) -> &'a str {
     if ptr.is_null() || len == 0 {
         return "";
@@ -53,7 +60,6 @@ unsafe fn bytes_to_str<'a>(ptr: *const u8, len: usize) -> &'a str {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[no_mangle]
 pub unsafe extern "C" fn otpx_extract(
     ws_ptr: *mut Workspace,
@@ -106,7 +112,6 @@ pub unsafe extern "C" fn otpx_extract(
     0
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[no_mangle]
 pub unsafe extern "C" fn otpx_prepare(
     ws_ptr: *mut Workspace,
@@ -138,7 +143,6 @@ pub unsafe extern "C" fn otpx_prepare(
     ws.cand_count as i32
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[no_mangle]
 pub unsafe extern "C" fn otpx_get_candidate(
     ws_ptr: *const Workspace,
@@ -163,7 +167,6 @@ pub unsafe extern "C" fn otpx_get_candidate(
     c.len as i32
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[no_mangle]
 pub unsafe extern "C" fn otpx_get_mail_intent_hashes(
     ws_ptr: *const Workspace,
@@ -191,7 +194,6 @@ pub unsafe extern "C" fn otpx_get_mail_intent_hashes(
     n as i32
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[no_mangle]
 pub unsafe extern "C" fn otpx_get_candidate_hashes(
     ws_ptr: *const Workspace,
@@ -227,7 +229,6 @@ pub unsafe extern "C" fn otpx_get_candidate_hashes(
     n as i32
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[no_mangle]
 pub unsafe extern "C" fn otpx_finalize_hash_features(
     ws_ptr: *mut Workspace,
