@@ -13,7 +13,7 @@ Any candidate model that breaks one of these budgets is ineligible for release:
 - Binary model size: `artifacts/otpx.bin` must stay under 50 KB (the frozen `mlp12` model is 36,132 bytes, or 35.29 KB).
 - Release latency: both Rust (`otpx-cli bench 20000`) and pure Swift 6 (`swift test -c release`) must keep `p99` below 100 microseconds.
 - Zero runtime dependencies: `crates/otpx-core` builds with `#![no_std]`, and `swift/Sources/OTPX` uses only the Swift standard library and `Foundation`.
-- Bit-exact cross-language parity: Rust, Swift 6, and WebAssembly must return identical predictions and scores across all 48 cases in `tests/golden_vectors.json`.
+- Bit-exact cross-language parity: Rust, Swift 6, and WebAssembly must return identical predictions and scores across all 75 cases in `tests/golden_vectors.json`.
 
 Training enforces zero train-serve skew by design.
 Python never re-implements HTML cleaning, text masking, candidate generation, or FNV-1a feature hashing.
@@ -34,6 +34,11 @@ You can train an open-data-only model from the first two sources without private
 The modules `python/generate_synthetic.py`, `python/syn_helpers.py`, `python/syn_templates.py`, `python/syn_positive.py`, `python/syn_negative_a.py`, and `python/syn_negative_b.py` build deterministic multilingual emails using seed `2026`.
 The default command generates 6,800 positive and 13,200 negative counterfactual examples across 16 languages.
 Two family sets (`HOLDOUT_POS_FAMILIES` and `HOLDOUT_NEG_FAMILIES`) stay excluded from training and feed the `unseen_fam` generalization split.
+
+At the release counts, `syn_counterfactual.py` contributes 425 matched pairs across all 16 synthetic languages.
+Each pair keeps the sender and subject fixed and varies whether the body contains a usable code.
+The distractors include card suffixes, request IDs in both table layouts, timers, expired codes and quoted replies.
+Grouped digits remain positive examples when the message presents them as a code.
 
 ### OTPBench open-source training split
 
@@ -98,7 +103,9 @@ Symmetric quantization computes `hash_scale = max(|w|) / 127.0`, clips `round(w 
 ### Stage 2B listwise softmax combiners
 
 All three dense model families in `python/train_models.py` optimize the same document-level listwise cross-entropy loss (`_listwise_loss_grad_logits`) with a learnable abstention logit `null_logit`.
-For a document with candidates `1..k` and logits `s_1..s_k`, the partition function is `Z = exp(null_logit) + sum_j exp(s_j)`.
+For a document with candidates `1..k` and logits `s_1..s_k`, the training partition function is `Z = exp(null_logit) + sum_j cost_j * exp(s_j)`.
+On positive documents each competing wrong code carries a cost of four. All other costs are one.
+Inference uses the original logits.
 Positive documents minimize `-log(exp(s_gold) / Z)` and negative documents minimize `-log(exp(null_logit) / Z)`.
 
 | Model Family | Kind ID | Parameters | Optimizer and Regularization | Frozen `.bin` Size |
@@ -107,19 +114,31 @@ Positive documents minimize `-log(exp(s_gold) / Z)` and negative documents minim
 | `mlp12` (production winner) | `1` | `W1[12 x 56]`, `b1[12]`, `W2[12]`, `b2`, `null_logit` | ReLU hidden layer, L-BFGS-B (`l2 = 10.0`, 250 max iters) | 36,132 B (35.29 KB) |
 | `gbdt32` | `2` | 32 depth-3 trees (`7` nodes, `8` leaves each), `null_logit` | Newton listwise boosting (`lr = 0.20`, `l2 = 4.0`, `float32`-exact 20-quantile bins) | 35,712 B (34.88 KB) |
 
-When `--real-verified` is supplied, `train.py` runs 5-fold sender-domain-disjoint cross-validation on all three model families using shared OOF folds (`precompute_real_cv_folds`).
-The automatic selector ranks families by lowest real `fp_neg`, highest real precision at 2% prior, `unseen_fam` recall, real recall, and calibration recall.
-Use `--force-winner <linear|mlp12|gbdt32>` to override automatic selection and `--candidates-dir <dir>` to export all three production `.bin` binaries for head-to-head benchmarking.
+For the MLP, the sign of each hidden unit's output weight fixes the allowed signs on its input weights.
+The resulting score respects the linear model's increasing and decreasing feature sets. Both models ignore the HTML flag.
+For the dense MLP fit, real positive and negative examples receive 24 and 6 times their adaptive weights respectively.
+The hash fits keep the original sampling weights.
 
-## Prior-calibrated abstention gate
+When `--real-verified` is supplied, `train.py` runs 5-fold sender-domain-disjoint cross-validation on all three model families using shared OOF folds (`precompute_real_cv_folds`).
+The automatic selector ranks families by fewest real errors (`fp_neg + fp_wrong`), fewest wrong codes, highest real precision at 2% prior, `unseen_fam` recall, real recall, and calibration recall.
+Use `--force-winner <linear|mlp12|gbdt32>` to override automatic selection and `--candidates-dir <dir>` to export eligible production `.bin` binaries for head-to-head benchmarking.
+
+## Abstention gate
 
 At inference time, `Workspace::extract` picks the highest-scoring candidate `c1` with score `s1` and runner-up score `s2` (`-inf` when `k == 1`).
 It computes `m = max(null_logit, s1)`, `prob = exp(s1 - m) / (exp(null_logit - m) + sum_j exp(s_j - m))`, and `margin = +inf` if `k == 1` else `s1 - s2`.
-The extractor returns `c1` only when `prob >= prob_threshold` and `margin >= margin_threshold`.
+The extractor requires `prob >= prob_threshold` and `margin >= margin_threshold`.
+An inline numeric quantity (features 13 and 49 set, 27 clear) causes abstention.
+Calibration applies the same check to the winner. A rejected winner never promotes the runner-up.
 
-Offline calibration (`calibrate_thresholds_from_preds` in `python/train_eval.py`) searches `prob_threshold` across 31 points in `[0.75, 0.90]` and `margin_threshold` in `{0.5, 1.0, 1.5, 2.0}`.
-When real out-of-fold predictions exist, calibration evaluates Bayesian precision at `prior = 0.02` (2% real inbox OTP rate) on real emails while capping non-real FPR at `0.25%`.
-It targets `Precision >= 99.9%` at 2% prior and steps down through `99.5%`, `99.0%`, and `98.0%` only if no point is feasible.
+Offline calibration searches probability thresholds from 0.90 to 0.94 in steps of 0.005, plus 0.95, 0.98, 0.99, 0.995, 0.999 and 0.9999.
+The candidate margin thresholds are 0.5, 1, 1.5 and 2.
+A feasible point must return at least one correct code with zero wrong codes and zero false positives on the real calibration set.
+The false positive rate on background negatives must stay at or below 0.25%.
+Without both real classes, the zero-error rule applies to the entire calibration set.
+Calibration maximizes correct extractions, then favors a wider probability buffer and margin.
+If no threshold qualifies, the fold abstains on every message and production export skips that model.
+The 2% prior remains a reporting metric.
 
 ## Retraining and cross-language release workflow
 
@@ -140,7 +159,7 @@ cargo build --release --workspace
 uv run --project bench python bench/scripts/build_dataset.py
 ```
 
-3. Train and export models using open data only, or add `--real-verified` and `--real-raw` to include private out-of-repo inbox data:
+3. Train and export models using open data only, or add `--real-verified` and `--real-raw` to include private out-of-repo inbox data. The release command selects the MLP to match the binary embedded in all three runtimes.
 
 ```bash
 uv run --with numpy --with scipy --with scikit-learn python python/train.py \
@@ -151,7 +170,7 @@ uv run --with numpy --with scipy --with scikit-learn python python/train.py \
 ```bash
 uv run --with numpy --with scipy --with scikit-learn python python/train.py \
   --real-raw /path/to/private_raw.jsonl \
-  --real-verified /path/to/private_verified.jsonl \
+  --real-verified /path/to/private_verified.jsonl --force-winner mlp12 \
   --otpbench-train bench/data/train.jsonl \
   --syn-pos 6800 --syn-neg 13200 --buckets 32768
 ```

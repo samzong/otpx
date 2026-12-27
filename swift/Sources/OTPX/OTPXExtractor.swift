@@ -23,6 +23,7 @@ public struct OTPXExtractor: Sendable {
         } else {
             otpxScanPlain(body, ws)
         }
+        stripReply(ws)
         otpxBuildMask(ws.subjChars, ws.subjLen, &ws.subjMask)
         otpxBuildMask(ws.bodyChars, ws.bodyLen, &ws.bodyMask)
 
@@ -97,20 +98,20 @@ public struct OTPXExtractor: Sendable {
         for i in 0..<k {
             let cur = featuresList[i][6]
             var bestOther: Float = -.infinity
-            var better = 0
+            var better: Float = 0
             for j in 0..<k where j != i {
                 let oj = featuresList[j][6]
                 if oj > bestOther { bestOther = oj }
-                if oj > cur + 1e-6 { better += 1 }
+                better += min(1, max(0, oj - cur))
             }
-            featuresList[i][8] = cur >= maxLocal - 1e-6 ? 1.0 : 0.0
+            featuresList[i][8] = 1 - min(1, maxLocal - cur)
             if k <= 1 {
                 featuresList[i][9] = 0.0
                 featuresList[i][10] = 0.0
             } else {
                 let g = cur - bestOther
                 featuresList[i][9] = g > 6.0 ? 6.0 : (g < -6.0 ? -6.0 : g)
-                featuresList[i][10] = Float(better) / Float(k - 1)
+                featuresList[i][10] = better / Float(k - 1)
             }
         }
 
@@ -138,7 +139,9 @@ public struct OTPXExtractor: Sendable {
         let prob: Float = z > 0 ? (otpxExpApprox(s1 - maxLogit) / z) : 0.0
 
         let margin: Float = k <= 1 ? .infinity : (s1 - s2)
-        let accepted = prob >= model.probThreshold && (k <= 1 || margin >= model.marginThreshold)
+        let leader = featuresList[bestIdx]
+        let quantity = leader[13] > 0 && leader[49] > 0 && leader[27] == 0
+        let accepted = prob >= model.probThreshold && (k <= 1 || margin >= model.marginThreshold) && !quantity
         let code: String? = accepted ? candNames[bestIdx] : nil
         return OTPXResult(
             code: code,

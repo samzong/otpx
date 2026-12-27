@@ -41,9 +41,6 @@ fn line_starts_quote(line: &str) -> bool {
     {
         return true;
     }
-    if t.starts_with("On ") && (t.ends_with("wrote:") || t.ends_with("wrote：")) {
-        return true;
-    }
     false
 }
 
@@ -52,7 +49,6 @@ fn is_reply_cutoff(line: &str) -> bool {
     is_dashed_reply_divider(t)
         || t.starts_with("-----Original Message-----")
         || t.starts_with("---------- Forwarded message")
-        || (t.starts_with("On ") && (t.ends_with("wrote:") || t.ends_with("wrote：")))
         || t == "--"
 }
 
@@ -61,9 +57,13 @@ fn is_attribution_start(line: &str) -> bool {
     t.starts_with("On ") || t.starts_with("Am ") || t.starts_with("Le ") || t.starts_with("El ")
 }
 
+const ATTRIBUTION_ENDS: &[&str] = &[
+    "wrote:", "wrote：", "schrieb:", "写道：", "写道:", "a écrit :", "a écrit:", "escribió:",
+    "a e\u{301}crit :", "a e\u{301}crit:", "escribio\u{301}:",
+];
+
 fn is_attribution_end(line: &str) -> bool {
-    let t = line.trim();
-    matches!(t, "wrote:" | "wrote：" | "schrieb:" | "a écrit :" | "a écrit:" | "escribió:" | "写道：")
+    ATTRIBUTION_ENDS.contains(&line.trim())
 }
 
 fn is_fence_line(line: &str) -> bool {
@@ -130,6 +130,43 @@ fn scan_plain_line(line: &str, ws: &mut Workspace, style: u8, current_block: &mu
         i += ch.len_utf8();
     }
     false
+}
+
+pub fn strip_reply(ws: &mut Workspace) {
+    let mut previous = (0, false, false);
+    for i in 0..ws.block_count {
+        if i + 1 < ws.block_count && ws.block_label[i + 1] as usize == i + 1 {
+            continue;
+        }
+        let paired = i > 0 && ws.block_label[i] as usize == i;
+        let start = if paired { i - 1 } else { i };
+        let block = |b: usize| &ws.body_chars[ws.block_start[b] as usize..ws.block_end[b] as usize];
+        let line = block(i);
+        let label = block(start);
+        let colon = label.iter().position(|&c| c == ':').unwrap_or(label.len());
+        let key = &label[..colon];
+        let value = if paired { line } else { line.get(colon + 1..).unwrap_or_default() };
+        let field = (1..=16).contains(&key.len()) && !value.is_empty();
+        let runs = line.split(|c| !c.is_ascii_digit()).filter(|n| !n.is_empty()).count();
+        let year = line.split(|c| !c.is_ascii_digit()).any(|n| matches!(n, ['1', '9', _, _] | ['2', '0', _, _]));
+        let dated = year && runs >= 2;
+        let date = field && (dated || is_same_lower(key, b"sent") || is_same_lower(key, b"date"));
+        let sender = field && !date && !value.contains(&URL_PLACEHOLDER) && value.len() <= 96
+            && (value.contains(&'@') || !value.iter().any(char::is_ascii_digit));
+        let (prior, was_sender, was_date) = previous;
+        let envelope = (was_sender && date) || (was_date && sender);
+        let short_intro = line.starts_with(&['O', 'n', ' ']) && line.iter().filter(|&&c| c == ' ').count() <= 3;
+        let attribution = line.last() == Some(&':') && (dated || ((runs > 0 || line.contains(&'@') || short_intro)
+            && ATTRIBUTION_ENDS.iter()
+                .any(|end| line.iter().rev().copied().take(end.chars().count()).eq(end.chars().rev()))));
+        if envelope || attribution {
+            ws.block_count = if envelope { prior } else { start };
+            ws.body_len = ws.block_start[ws.block_count] as usize;
+            ws.body_truncated = false;
+            break;
+        }
+        previous = (start, sender, date);
+    }
 }
 
 pub fn scan_plain(input: &str, ws: &mut Workspace) {

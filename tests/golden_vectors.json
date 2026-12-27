@@ -596,6 +596,169 @@
         "77120534",
         "482913"
       ]
+    },
+    {
+      "id": "guard_tail",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "Your one-time passcode for your card ending in 4821 is 482913. It expires in 5 minutes.",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "482913",
+      "expect_candidates": [
+        "4821",
+        "482913"
+      ]
+    },
+    {
+      "id": "guard_expiry",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "Your code is below. It expires in 1800 seconds.",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": [
+        "1800"
+      ]
+    },
+    {
+      "id": "guard_expired",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "Your previous code was 771205 and has expired.",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": [
+        "771205"
+      ]
+    },
+    {
+      "id": "guard_localized_attribution",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "<div>在 2026年1月1日 Alice 写道：</div><div>Your code is 771205</div>",
+      "is_html": true,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_localized_headers",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "<div><b>发件人：</b>Alice</div><div>发送时间：2026年1月1日</div><div>Your code is 771205</div>",
+      "is_html": true,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_localized_plain",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "Von: Alice\nGesendet: 01.01.2026\nYour code is 771205",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_fresh_before_headers",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "<div>Your verification code is 482913.</div><div>From: Alice</div><div>Sent: Friday</div><div>Your code is 771205</div>",
+      "is_html": true,
+      "is_complete": true,
+      "expect_code": "482913",
+      "expect_candidates": [
+        "482913"
+      ]
+    },
+    {
+      "id": "guard_fresh_prose",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "<div>On Friday the security team wrote:</div><div>Your code is 482913</div>",
+      "is_html": true,
+      "is_complete": true,
+      "expect_code": "482913",
+      "expect_candidates": [
+        "482913"
+      ]
+    },
+    {
+      "id": "guard_nfd_vi_html",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "<div>Từ: Alice</div><div>Đã gửi: 2026-01-01</div><div>Mã xác minh của bạn là 771205</div>",
+      "is_html": true,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_nfd_ko_plain",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "보낸 사람: Alice\n보낸 날짜: 2026-01-01\nYour code is 771205",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_nfd_fr_html",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "<div>Le 12/10/2026 Alice a écrit :</div><div>Your code is 771205</div>",
+      "is_html": true,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_nfd_es_plain",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "El 12/10/2026 Alice escribió:\nYour code is 771205",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_nfd_es_wrap",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "El 12/10/2026 Alice\nescribió:\nYour code is 771205",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_nfd_fresh",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "Your verification code is 482913.\nTừ: Alice\nĐã gửi: 2026-01-01\nYour code is 771205",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "482913",
+      "expect_candidates": [
+        "482913"
+      ]
+    },
+    {
+      "id": "guard_outlook_date_first",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "<table><tr><td>Gesendet:</td><td>Freitag, 1. Januar 2026</td></tr><tr><td>Von:</td><td>Alice</td></tr></table><div>Your code is 771205</div>",
+      "is_html": true,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
     }
   ]
 }

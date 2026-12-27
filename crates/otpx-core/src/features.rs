@@ -520,7 +520,7 @@ pub fn finalize_hash_features(ws: &mut Workspace, h_scores: &[[f32; NUM_CHANNELS
     for i in 0..k {
         let cur = ws.features[i][6];
         let mut best_other = f32::NEG_INFINITY;
-        let mut better = 0usize;
+        let mut better = 0.0;
         for j in 0..k {
             if j == i {
                 continue;
@@ -529,11 +529,9 @@ pub fn finalize_hash_features(ws: &mut Workspace, h_scores: &[[f32; NUM_CHANNELS
             if oj > best_other {
                 best_other = oj;
             }
-            if oj > cur + 1e-6 {
-                better += 1;
-            }
+            better += (oj - cur).clamp(0.0, 1.0);
         }
-        ws.features[i][8] = if cur >= max_local - 1e-6 { 1.0 } else { 0.0 };
+        ws.features[i][8] = 1.0 - (max_local - cur).min(1.0);
         ws.features[i][9] = if k <= 1 {
             0.0
         } else {
@@ -549,7 +547,7 @@ pub fn finalize_hash_features(ws: &mut Workspace, h_scores: &[[f32; NUM_CHANNELS
         ws.features[i][10] = if k <= 1 {
             0.0
         } else {
-            better as f32 / (k - 1) as f32
+            better / (k - 1) as f32
         };
     }
 }

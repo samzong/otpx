@@ -146,8 +146,8 @@ def compute_features_for_docs(
             for j in range(cnt):
                 cur = float(sl[j])
                 best_other = float(np.max(np.delete(sl, j)))
-                better = int(np.sum(sl > cur + 1e-6))
-                X[st + j, 8] = 1.0 if cur >= mx - 1e-6 else 0.0
+                better = np.sum(np.clip(sl - cur, 0, 1))
+                X[st + j, 8] = 1.0 - min(1.0, mx - cur)
                 X[st + j, 9] = float(max(-6.0, min(6.0, cur - best_other)))
                 X[st + j, 10] = float(better) / float(cnt - 1)
     return c_idx, X

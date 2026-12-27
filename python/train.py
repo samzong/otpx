@@ -186,7 +186,8 @@ def main() -> None:
             cv = cv_reports[f"real_v2_verified_{fam}"]
             ab = ablations[fam]
             return (
-                -cv["fp_neg"],
+                -(cv["fp_neg"] + cv["fp_wrong"]),
+                -cv["fp_wrong"],
                 round(cv["prec_2pct"], 4),
                 round(ab["unseen_fam"]["recall"], 3),
                 round(cv["recall"], 4),
@@ -224,7 +225,10 @@ def main() -> None:
             kind_f, base_f, nt_f, md_f = MODEL_KIND_LINEAR, 0.0, 0, 0
 
         preds_f = compute_doc_predictions(store, prod_idx, prod_c, logits_f, pnl_f)
-        pt_f, mt_f, oof_f = calibrate_thresholds_from_preds(preds_f, store=store, target_prec=0.999, prior=0.02, strict_zero_neg_fp=False)
+        pt_f, mt_f, oof_f = calibrate_thresholds_from_preds(preds_f, store=store)
+        if pt_f > 1.0:
+            print(f"Skipping {fam}: no error-free calibration point")
+            continue
         real_oof_f = eval_preds([p for p in preds_f if bool(store.is_real[p[0]])], pt_f, mt_f) if len(real_ver_idx) > 0 else None
         blob_f = serialize_model(
             kind=kind_f, hash_buckets=args.buckets, hash_scale=hs_prod, bloom=bloom, q_hash=qh_prod,
@@ -253,6 +257,8 @@ def main() -> None:
             flush=True,
         )
 
+    if winner not in prod_blobs:
+        raise ValueError(f"No safe production thresholds for {winner}")
     blob = prod_blobs[winner]
     wm = prod_meta[winner]
     out_bin = Path(args.out_bin)

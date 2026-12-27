@@ -111,23 +111,25 @@ func sliceContainsAny(_ chars: [UInt32], _ s: Int, _ e: Int, _ pats: [[UInt32]])
 }
 
 func hasAdjacentAmountUnitTime(_ chars: [UInt32], _ n: Int, _ start: Int, _ end: Int) -> Bool {
-    let ls = max(0, start - 6)
-    let re = min(n, end + 8)
-    for i in ls..<start {
-        let ch = chars[i]
+    var left = start
+    while left > 0 && chars[left - 1] == 0x20 {
+        left -= 1
+    }
+    if left > 0 {
+        let ch = chars[left - 1]
         if ch == 0x24 || ch == 0x20AC || ch == 0xA3 || ch == 0xA5 || ch == 0x20B9 || ch == 0x20A9 || ch == 0x20BD {
             return true
         }
     }
-    for i in end..<re {
-        let ch = chars[i]
+    var r = end
+    while r < n && chars[r] == 0x20 {
+        r += 1
+    }
+    if r < n {
+        let ch = chars[r]
         if ch == 0x25 || ch == 0x5143 || ch == 0x5186 || ch == 0xC6D0 || ch == 0x5E74 || ch == 0x6708 || ch == 0x65E5 {
             return true
         }
-    }
-    var r = end
-    while r < n && chars[r] == 0x20 { r += 1 }
-    if r < n {
         for u in unitPats {
             let ulen = u.count
             if r + ulen <= n && sliceContainsPat(chars, r, r + ulen, u) {

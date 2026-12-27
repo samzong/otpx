@@ -120,6 +120,7 @@ impl Workspace {
         } else {
             scanner::scan_plain(body, self);
         }
+        scanner_plain::strip_reply(self);
         mask::build_mask(&self.subj_chars[..self.subj_len], &mut self.subj_mask);
         mask::build_mask(&self.body_chars[..self.body_len], &mut self.body_mask);
         candidates::extract_candidates(self, is_complete, bloom);
@@ -201,7 +202,9 @@ impl Workspace {
 
         let pass_prob = prob >= model.prob_threshold;
         let pass_margin = self.cand_count <= 1 || margin >= model.margin_threshold;
-        if pass_prob && pass_margin {
+        let leader = &self.features[best_idx];
+        let quantity = leader[13] > 0.0 && leader[49] > 0.0 && leader[27] == 0.0;
+        if pass_prob && pass_margin && !quantity {
             let c = &self.candidates[best_idx];
             let s = core::str::from_utf8(&c.bytes[..c.len as usize]).unwrap_or("");
             Decision {
