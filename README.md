@@ -8,7 +8,7 @@ When confidence is low, a candidate sits at a truncation boundary, or multiple c
 | --- | --- | --- |
 | Model binary | 36,132 B (35.29 KB) | Frozen `mlp12` in `artifacts/otpx.bin` |
 | Unseen-domain 5-fold CV | 0 / 5,755 neg FP, 100.00% P@2%, 94.71% Rec | 1,083 labeled sender domains (`real_v2_verified`) |
-| Held-out `OTPBench` (`6,000`) | 93.47% norm P@2% vs 1.89% regex / 3.07% heuristic | 4 unseen open-source repos across 30 languages |
+| Held-out `OTPBench` (`6,000`) | 95.19% norm P@2% vs 1.64% regex / 2.22% heuristic | 4 unseen open-source repos across 30 languages |
 | Release benchmarks | 29.67 µs Rust `p99`, 28.54 µs Swift `p99` | Short inputs on Apple Silicon, 75 golden cases for parity |
 
 ## Overview
@@ -143,25 +143,26 @@ Git ignores the generated JSONL splits (`bench/data/train.jsonl`, `bench/data/de
 The 6,000-record `test.jsonl` split (`2,000` positive and `4,000` negative) uses four held-out repositories (`authelia/authelia`, `FusionAuth/fusionauth-localization`, `saleor/saleor`, and `TedGoas/Cerberus`).
 Zero projects or HTML templates overlap between `train.jsonl` (`14,400` records) and `test.jsonl`.
 
+Rebuild the splits before evaluation. Earlier versions appended a second code to 500 test messages.
 We report both strict exact-string matching (`exact_raw_match`) and separator-normalized matching (`normalized_code_match`), where grouped codes such as `123-456` match `123456`.
-The model normalizes separators in grouped codes. This accounts for all 77 exact-match errors.
-The normalized evaluation counts 0 wrong codes and 5 false positives.
+The model normalizes separators in grouped codes. This accounts for all 85 exact-match errors.
+The normalized evaluation counts 0 wrong codes and 4 false positives.
 We compared candidate models on this split during development. Treat the results as regression checks.
 
 | System | Match Mode | Precision | Recall | FPR | Wrong Code | Neg FP | Precision at 2% Prior |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `naive_6digit_regex` | Exact / Norm | 30.52% | 69.95% | 73.85% | 231 | 2,954 | 1.89% |
-| `keyword_proximity_heuristic` | Exact / Norm | 42.85% | 72.40% | 46.53% | 70 | 1,861 | 3.07% |
-| `otpx_v2_joint` (`mlp12`, frozen) | Exact raw | 95.33% | 83.75% | 0.125% | 77 | 5 | 89.36% |
-| `otpx_v2_joint` (`mlp12`, frozen) | Normalized | 99.72% | 87.60% | 0.125% | 0 | 5 | 93.47% |
+| `naive_6digit_regex` | Exact / Norm | 27.40% | 69.95% | 85.575% | 284 | 3,423 | 1.64% |
+| `keyword_proximity_heuristic` | Exact / Norm | 34.84% | 68.25% | 61.350% | 99 | 2,454 | 2.22% |
+| `otpx_v2_joint` (`mlp12`, frozen) | Exact raw | 95.42% | 92.75% | 0.100% | 85 | 4 | 91.02% |
+| `otpx_v2_joint` (`mlp12`, frozen) | Normalized | 99.79% | 97.00% | 0.100% | 0 | 4 | 95.19% |
 
 Read `bench/README.md` and `bench/reports/benchmark_summary.json` for full per-language, per-project, and per-shape breakdowns.
 
 | Fetch Window on `OTPBench test` | Exact Recall | Normalized Recall | FPR | Normalized Precision at 2% Prior |
 | --- | ---: | ---: | ---: | ---: |
-| 4,096 bytes | 33.65% (673/2,000) | 35.55% (711/2,000) | 0.025% | 96.67% |
-| 16,384 bytes | 76.35% (1,527/2,000) | 79.95% (1,599/2,000) | 0.100% | 94.23% |
-| Full body | 83.75% (1,675/2,000) | 87.60% (1,752/2,000) | 0.125% | 93.47% |
+| 4,096 bytes | 42.45% (849/2,000) | 44.85% (897/2,000) | 0.025% | 97.34% |
+| 16,384 bytes | 87.15% (1,743/2,000) | 91.20% (1,824/2,000) | 0.100% | 94.90% |
+| Full body | 92.75% (1,855/2,000) | 97.00% (1,940/2,000) | 0.100% | 95.19% |
 
 ## Adversarial blind benchmarks
 

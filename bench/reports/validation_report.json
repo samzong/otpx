@@ -107,17 +107,18 @@
     "has_dev_code_block": 4670
   },
   "imap_4k_visible": {
-    "False": 4202,
-    "True": 3798
+    "False": 4016,
+    "True": 3984
   },
   "imap_16k_visible": {
-    "True": 7703,
-    "False": 297
+    "True": 7755,
+    "False": 245
   },
   "counts": {
     "schema_errors": 0,
     "placeholder_errors": 0,
     "gold_missing_errors": 0,
+    "gold_duplicate_errors": 0,
     "twin_gold_leak_errors": 0,
     "truncation_mismatch_errors": 0,
     "unsafe_domain_errors": 0,

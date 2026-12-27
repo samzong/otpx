@@ -6,17 +6,12 @@ import html
 import json
 import math
 import re
+import struct
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from bs4 import BeautifulSoup, Comment
-
-NON_VISIBLE_TAGS = ("script", "style", "head", "title", "template", "xml", "svg", "noscript")
-HIDDEN_STYLE_RE = re.compile(
-    r"(display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?\b|font-size\s*:\s*0(?:px|pt|em|rem)?\b)",
-    re.IGNORECASE,
-)
+from visibility import extract_visible_text
 
 NAIVE_6DIGIT_RE = re.compile(r"(?<![A-Za-z0-9])([0-9]{6})(?![A-Za-z0-9])")
 
@@ -87,10 +82,18 @@ class OtpxNativeRunner:
             ctypes.POINTER(OtpxCResult),
         ]
         lib.otpx_extract.restype = ctypes.c_int32
+        lib.otpx_get_candidate.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p]
+        lib.otpx_get_candidate.restype = ctypes.c_int32
         self.lib = lib
         self.ws = ctypes.create_string_buffer(lib.otpx_workspace_size())
         lib.otpx_workspace_init(self.ws)
-        self.model_bytes = model_path.read_bytes() if model_path else b""
+        if model_path:
+            self.model_bytes = model_path.read_bytes()
+        else:
+            lib.otpx_model_data.restype = ctypes.c_void_p
+            lib.otpx_model_size.restype = ctypes.c_size_t
+            self.model_bytes = ctypes.string_at(lib.otpx_model_data(), lib.otpx_model_size())
+        self.min_prob, self.min_margin = struct.unpack_from("<ff", self.model_bytes, 32)
 
     def predict(self, subject: str, sender: str, body: str, is_html: bool, is_complete: bool = True) -> str | None:
         sb = subject.encode("utf-8", errors="ignore")
@@ -99,7 +102,7 @@ class OtpxNativeRunner:
         out = OtpxCResult()
         rc = self.lib.otpx_extract(
             self.ws,
-            self.model_bytes if self.model_bytes else None,
+            self.model_bytes,
             len(self.model_bytes),
             sb, len(sb),
             fb, len(fb),
@@ -108,9 +111,47 @@ class OtpxNativeRunner:
             1 if is_complete else 0,
             ctypes.byref(out),
         )
-        if rc != 0 or out.abstained != 0 or out.code_len == 0:
+        if rc != 0:
+            raise RuntimeError(f"otpx_extract failed with status {rc}")
+        self.result = out
+        if out.abstained != 0 or out.code_len == 0:
             return None
         return bytes(out.code[:out.code_len]).decode("ascii", errors="ignore")
+
+    def miss_reason(self, gold: str, visible: bool) -> str:
+        out = self.result
+        code = ctypes.create_string_buffer(12)
+        for index in range(out.candidate_count):
+            length = self.lib.otpx_get_candidate(self.ws, index, code, None)
+            if not 1 <= length <= len(code):
+                raise RuntimeError(f"Invalid candidate length {length}")
+            if code.raw[:length].decode("ascii") == normalize_otp_code(gold):
+                break
+        else:
+            return "candidate_missing" if visible else "outside_visible_prefix"
+        if out.prob < self.min_prob:
+            return "low_probability"
+        if out.candidate_count > 1 and out.margin < self.min_margin:
+            return "low_margin"
+        return "policy_rejection"
+
+    def evaluate(self, records: list[dict], window: str, limit: int | None) -> dict:
+        predictions = {}
+        misses = Counter()
+        for record in records:
+            raw = record["body"].encode()
+            complete = limit is None or len(raw) <= limit
+            body = record["body"] if complete else raw[:limit].decode(errors="ignore")
+            pred = self.predict(record["subject"], record["from"], body, record["is_html"], complete)
+            predictions[record["id"]] = pred
+            if pred is None and record["label"] == "positive":
+                visible = complete or record["truncation"][window + "_visible"]
+                misses[self.miss_reason(record["gold_code"], visible)] += 1
+        metrics = compute_metrics(records, predictions)
+        if misses.total() != metrics["fn"]:
+            raise ValueError("Miss counts do not match the number of false negatives")
+        metrics["miss_reasons"] = dict(sorted(misses.items()))
+        return metrics
 
 
 def normalize_otp_code(code: str | None) -> str | None:
@@ -120,25 +161,10 @@ def normalize_otp_code(code: str | None) -> str | None:
 
 
 def extract_text(subject: str, body: str, is_html: bool) -> str:
-    if not is_html:
-        lines = [ln for ln in body.splitlines() if not ln.lstrip().startswith(">")]
-        return f"{subject}\n" + "\n".join(lines)
-    soup = BeautifulSoup(body, "html.parser")
-    for c in soup.find_all(string=lambda s: isinstance(s, Comment)):
-        c.extract()
-    for tag_name in NON_VISIBLE_TAGS:
-        for tag in soup.find_all(tag_name):
-            tag.decompose()
-    for tag in list(soup.find_all(True)):
-        if tag.attrs is None:
-            continue
-        classes = " ".join(tag.get("class") or []).lower()
-        if tag.name == "blockquote" or "gmail_quote" in classes:
-            tag.decompose()
-            continue
-        if HIDDEN_STYLE_RE.search(tag.get("style") or ""):
-            tag.decompose()
-    return f"{subject}\n" + html.unescape(soup.get_text(" ", strip=True))
+    text = extract_visible_text(body, is_html)
+    if is_html:
+        text = html.unescape(text)
+    return f"{subject}\n{text}"
 
 
 def predict_naive_6digit(subject: str, body: str, is_html: bool) -> str | None:
@@ -397,11 +423,7 @@ def main() -> None:
 
     if args.otpx_dylib:
         runner = OtpxNativeRunner(resolve_otpx_dylib(args.otpx_dylib), args.otpx_model)
-        preds_full = {
-            r["id"]: runner.predict(r["subject"], r["from"], r["body"], r["is_html"], True)
-            for r in records
-        }
-        metrics = compute_metrics(records, preds_full)
+        metrics = runner.evaluate(records, "full_body", None)
         results[args.otpx_name] = metrics
         nm = metrics["normalized_code_match"]
         print(
@@ -409,21 +431,14 @@ def main() -> None:
             f"norm(Prec={nm['precision']:.4f} Rec={nm['recall']:.4f} P@2%={nm['precision_at_2pct_prior']:.4f} wrong={nm['fp_wrong']})",
             flush=True,
         )
-        for label, limit in (("imap_4k_bytes", 4096), ("imap_16k_bytes", 16384)):
-            p_win = {}
-            for r in records:
-                raw_b = r["body"].encode("utf-8")
-                tb = raw_b[:limit].decode("utf-8", errors="ignore")
-                p_win[r["id"]] = runner.predict(r["subject"], r["from"], tb, r["is_html"], len(raw_b) <= limit)
-            wm = compute_metrics(records, p_win)
+        for window, limit in (("imap_4k", 4096), ("imap_16k", 16384), ("full_body", None)):
+            wm = runner.evaluate(records, window, limit) if limit else metrics
+            label = window + "_bytes" if limit else window
             imap_ablation[label] = {
                 "exact_raw_match": wm["exact_raw_match"],
                 "normalized_code_match": _compact_summary(wm["normalized_code_match"]),
+                "miss_reasons": wm["miss_reasons"],
             }
-        imap_ablation["full_body"] = {
-            "exact_raw_match": metrics["exact_raw_match"],
-            "normalized_code_match": _compact_summary(metrics["normalized_code_match"]),
-        }
 
     for spec in args.extra_preds:
         if "=" not in spec:

@@ -232,6 +232,19 @@ fn has_adjacent_amount_unit_time(chars: &[char], start: usize, end: usize) -> bo
     false
 }
 
+fn inline_sentence(body: &[char], start: usize, end: usize) -> Option<&[char]> {
+    let stop = |c: &char| matches!(c, '.' | '!' | '?' | '。' | '！' | '？' | '।');
+    let left = start.saturating_sub(96);
+    let right = (end + 96).min(body.len());
+    let begin = left + body[left..start].iter().rposition(stop)? + 1;
+    let prefix = &body[begin..start];
+    if prefix.contains(&'\n') || !prefix.iter().any(|c| c.is_alphabetic()) {
+        return None;
+    }
+    let finish = body[end..right].iter().position(|c| stop(c) || *c == '\n');
+    Some(&body[begin..finish.map_or(right, |i| end + i)])
+}
+
 pub fn extract_struct_features(ws: &mut Workspace, is_html: bool, is_complete: bool) {
     let k_raw = ws.cand_count.min(48) as f32;
     let body_denom = if ws.body_len > 0 { ws.body_len as f32 } else { 1.0 };
@@ -337,11 +350,17 @@ pub fn extract_struct_features(ws: &mut Workspace, is_html: bool, is_complete: b
             let hdr_otp_ok = !doc_has_meeting
                 && !doc_has_comm_dev
                 && (bs < 520 || is_isolated_hero > 0.0 || c.seen_in_subject);
+            let sentence = if c.kind == KIND_DIGIT && !c.sole_line && !c.sole_block {
+                inline_sentence(&ws.body_chars[..ws.body_len], bs, be)
+            } else {
+                None
+            };
+            let cue_window = sentence.unwrap_or(local_win);
             let otp_here = !neg_here
                 && !id_here
-                && ((hdr_otp_ok && (subj_has_otp || head_has_otp))
-                    || slice_contains_any(local_win, OTP_CUE_PATS)
-                    || (!doc_has_meeting && slice_contains_pat(local_win, "passcode")));
+                && ((hdr_otp_ok && (subj_has_otp || (sentence.is_none() && head_has_otp)))
+                    || slice_contains_any(cue_window, OTP_CUE_PATS)
+                    || (!doc_has_meeting && slice_contains_pat(cue_window, "passcode")));
             (
                 id_here,
                 has_adjacent_amount_unit_time(&ws.body_chars[..ws.body_len], bs, be),

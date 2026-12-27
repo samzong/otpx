@@ -51,8 +51,8 @@ They also include zero-width hidden preheaders, tracking URLs, company footers, 
 Short IMAP prefix fetches often truncate HTML emails inside `<head><style>` before the verification code appears.
 The dataset marks byte-window visibility for every positive record:
 
-- `imap_4k_visible`: `True` for 3,798 positives (47.5%), `False` for 4,202 positives (52.5%).
-- `imap_16k_visible`: `True` for 7,703 positives (96.3%), `False` for 297 positives (3.7%).
+- `imap_4k_visible`: `True` for 3,984 positives (49.8%), `False` for 4,016 positives (50.2%).
+- `imap_16k_visible`: `True` for 7,755 positives (96.9%), `False` for 245 positives (3.1%).
 - Full body visibility: `True` for all 8,000 positives (100.0%).
 
 ## License provenance
@@ -63,35 +63,40 @@ Read `data/PROVENANCE.json` for pinned commits and file lists, and read `THIRD_P
 
 ## Benchmark results on `data/test.jsonl`
 
+Rebuild all splits before evaluation. Earlier datasets appended a second code to 500 Saleor messages.
+The generator now keeps the template's readable container for positive and negative messages.
+Generation and validation require exactly one visible code in each positive body.
+The visibility check uses inline styles and an inherited font size. It does not render a browser DOM.
+
 All metrics below come from the 6,000 held-out records (`2,000` positive, `4,000` negative) recorded in `reports/benchmark_summary.json`.
 We report both strict exact-string matching (`exact_raw_match`) and separator-normalized matching (`normalized_code_match`), where grouped codes such as `123-456` match the canonical ungrouped string `123456`.
 The `otpx_v2_joint` rows evaluate the frozen `mlp12` model (`../artifacts/otpx.bin`, 36,132 bytes) trained jointly on synthetic data, `OTPBench train`, and deduplicated real inbox data.
 
 | System | Match Mode | Precision | Recall | FPR | Wrong code | Neg FP | Precision at 2% prior |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `naive_6digit_regex` | Exact / Norm | 30.52% | 69.95% | 73.85% | 231 | 2,954 | 1.89% |
-| `keyword_proximity_heuristic` | Exact / Norm | 42.85% | 72.40% | 46.53% | 70 | 1,861 | 3.07% |
-| `otpx_v2_joint` (`mlp12`, frozen) | Exact raw | 95.33% | 83.75% | 0.125% | 77 | 5 | 89.36% |
-| `otpx_v2_joint` (`mlp12`, frozen) | Normalized | 99.72% | 87.60% | 0.125% | 0 | 5 | 93.47% |
+| `naive_6digit_regex` | Exact / Norm | 27.40% | 69.95% | 85.575% | 284 | 3,423 | 1.64% |
+| `keyword_proximity_heuristic` | Exact / Norm | 34.84% | 68.25% | 61.350% | 99 | 2,454 | 2.22% |
+| `otpx_v2_joint` (`mlp12`, frozen) | Exact raw | 95.42% | 92.75% | 0.100% | 85 | 4 | 91.02% |
+| `otpx_v2_joint` (`mlp12`, frozen) | Normalized | 99.79% | 97.00% | 0.100% | 0 | 4 | 95.19% |
 
-The model normalizes separators in grouped codes. This accounts for all 77 exact-match errors.
-The normalized evaluation counts 0 wrong codes and 5 false positives.
+The model normalizes separators in grouped codes. This accounts for all 85 exact-match errors.
+The normalized evaluation counts 0 wrong codes and 4 false positives.
 We compared candidate models on this split during development. Treat the results as regression checks.
 
 ### Trap-category false positive rate on `data/test.jsonl`
 
 Counterfactual negative twins place numeric distractors inside the exact same HTML shell as positive OTP emails.
 The table below compares false positive rates across all six trap categories on the 4,000 held-out negative records.
-Frozen `otpx_v2_joint` (`mlp12`) has no false positives in 5 of the 6 categories. Its overall FPR is `0.125%`.
+Frozen `otpx_v2_joint` (`mlp12`) has no false positives in 5 of the 6 categories. Its overall FPR is `0.100%`.
 
 | Trap category | `naive_6digit_regex` | `keyword_proximity_heuristic` | `otpx_v2_joint` (`mlp12`) |
 | --- | ---: | ---: | ---: |
-| `negated_security_alert` | 74.96% (500/667) | 71.81% (479/667) | 0.75% (5/667) |
-| `commerce_billing_refund` | 100.00% (667/667) | 38.98% (260/667) | 0.00% (0/667) |
-| `magic_link_only` | 53.37% (356/667) | 27.44% (183/667) | 0.00% (0/667) |
-| `meeting_passcode` | 74.96% (500/667) | 29.24% (195/667) | 0.00% (0/667) |
-| `dev_ci_diff_log` | 100.00% (666/666) | 77.33% (515/666) | 0.00% (0/666) |
-| `marketing_promo_newsletter` | 39.79% (265/666) | 34.38% (229/666) | 0.00% (0/666) |
+| `negated_security_alert` | 100.00% (667/667) | 96.85% (646/667) | 0.60% (4/667) |
+| `commerce_billing_refund` | 100.00% (667/667) | 50.37% (336/667) | 0.00% (0/667) |
+| `magic_link_only` | 63.42% (423/667) | 34.78% (232/667) | 0.00% (0/667) |
+| `meeting_passcode` | 100.00% (667/667) | 40.33% (269/667) | 0.00% (0/667) |
+| `dev_ci_diff_log` | 100.00% (666/666) | 100.00% (666/666) | 0.00% (0/666) |
+| `marketing_promo_newsletter` | 50.00% (333/666) | 45.80% (305/666) | 0.00% (0/666) |
 
 ### IMAP byte-window ablation on `data/test.jsonl`
 
@@ -101,9 +106,14 @@ Reading 16,384 bytes more than doubles normalized recall compared to 4,096 bytes
 
 | Fetch window | Exact recall | Normalized recall | FPR | Normalized precision at 2% prior |
 | --- | ---: | ---: | ---: | ---: |
-| 4,096 bytes | 33.65% (673/2,000) | 35.55% (711/2,000) | 0.025% | 96.67% |
-| 16,384 bytes | 76.35% (1,527/2,000) | 79.95% (1,599/2,000) | 0.100% | 94.23% |
-| Full body | 83.75% (1,675/2,000) | 87.60% (1,752/2,000) | 0.125% | 93.47% |
+| 4,096 bytes | 42.45% (849/2,000) | 44.85% (897/2,000) | 0.025% | 97.34% |
+| 16,384 bytes | 87.15% (1,743/2,000) | 91.20% (1,824/2,000) | 0.100% | 94.90% |
+| Full body | 92.75% (1,855/2,000) | 97.00% (1,940/2,000) | 0.100% | 95.19% |
+
+Each window reports `miss_reasons` for positive messages where the extractor returns no code.
+If the normalized code has no candidate, the report distinguishes an invisible prefix from a missing candidate in visible text.
+Otherwise, it checks the winning probability, the score margin, and the remaining policy rules in that order.
+The winner can differ from the expected candidate. Wrong predictions count separately as `fp_wrong`.
 
 ### Read-only 5-fold domain-disjoint CV on private labeled mail
 
