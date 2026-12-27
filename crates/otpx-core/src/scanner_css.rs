@@ -420,7 +420,7 @@ pub(crate) fn parse_tag_attrs(
     flags: &mut u8,
     hidden: &mut bool,
     hidden_classes: &[u32],
-) {
+) -> bool {
     let mut i = 0;
     let n = attr_bytes.len();
     while i < n {
@@ -470,6 +470,11 @@ pub(crate) fn parse_tag_attrs(
             }
             &attr_bytes[vs..i]
         };
+        if eq_ignore_ascii_case(aname, b"id")
+            && (val.eq_ignore_ascii_case(b"divRplyFwdMsg") || val.eq_ignore_ascii_case(b"appendonsend"))
+        {
+            return true;
+        }
         if eq_ignore_ascii_case(aname, b"style") {
             apply_style_attr(val, flags, hidden);
         } else if eq_ignore_ascii_case(aname, b"class") {
@@ -505,4 +510,5 @@ pub(crate) fn parse_tag_attrs(
             }
         }
     }
+    false
 }

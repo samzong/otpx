@@ -151,6 +151,12 @@ pub fn scan_plain(input: &str, ws: &mut Workspace) {
             continue;
         }
         if !in_fence {
+            if line.trim_start().starts_with("From:") && lines.peek().is_some_and(|next| {
+                let next = next.trim_start();
+                next.starts_with("Sent:") || next.starts_with("Date:")
+            }) {
+                break;
+            }
             if is_reply_cutoff(line) || (pending_attribution && is_attribution_end(line)) {
                 break;
             }
@@ -207,6 +213,17 @@ pub fn scan_plain(input: &str, ws: &mut Workspace) {
 }
 
 pub fn scan_subject(input: &str, ws: &mut Workspace) {
+    let mut subject = input.trim_start();
+    while let Some((_, rest)) = subject.strip_prefix('[').and_then(|v| v.split_once(']')) {
+        subject = rest.trim_start();
+    }
+    if let Some((prefix, _)) = subject.split_once([':', '：']) {
+        if ["re", "fwd", "fw", "aw", "antw", "sv", "vs", "res", "enc", "答复", "回复", "转发"]
+            .iter().any(|p| prefix.trim_end().eq_ignore_ascii_case(p))
+        {
+            return;
+        }
+    }
     let bytes = input.as_bytes();
     let mut len = 0;
     let mut i = 0;

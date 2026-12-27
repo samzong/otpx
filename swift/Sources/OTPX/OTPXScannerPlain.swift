@@ -127,6 +127,12 @@ func otpxScanPlain(_ input: String, _ ws: OTPXWorkspace) {
             continue
         }
         if !inFence {
+            if hasNext && trimStartScalars(line).hasPrefix("From:") {
+                let next = trimStartScalars(String(lines[idx + 1]))
+                if next.hasPrefix("Sent:") || next.hasPrefix("Date:") {
+                    break
+                }
+            }
             if isReplyCutoff(line) || (pendingAttribution && isAttributionEnd(line)) { break }
             if isAttributionStart(line) {
                 if hasNext {
@@ -169,6 +175,17 @@ func otpxScanPlain(_ input: String, _ ws: OTPXWorkspace) {
 }
 
 func otpxScanSubject(_ input: String, _ ws: OTPXWorkspace) {
+    var subject = input.unicodeScalars.drop(while: isUnicodeWS)
+    while subject.first == "[", let end = subject.firstIndex(of: "]") {
+        subject = subject[subject.index(after: end)...].drop(while: isUnicodeWS)
+    }
+    if let colon = subject.firstIndex(where: { $0 == ":" || $0 == "：" }) {
+        let prefix = trimEndScalars(String(subject[..<colon]))
+        if ["re", "fwd", "fw", "aw", "antw", "sv", "vs", "res", "enc", "答复", "回复", "转发"]
+            .contains(where: { eqCI(Array(prefix.utf8)[...], Array($0.utf8)) }) {
+            return
+        }
+    }
     let bytes = Array(input.utf8)
     let slice = bytes[...]
     var len = 0
