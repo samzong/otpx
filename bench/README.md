@@ -71,10 +71,10 @@ The `otpx_v2_joint` rows evaluate the frozen `mlp12` model (`../artifacts/otpx.b
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `naive_6digit_regex` | Exact / Norm | 30.52% | 69.95% | 73.85% | 231 | 2,954 | 1.89% |
 | `keyword_proximity_heuristic` | Exact / Norm | 42.85% | 72.40% | 46.53% | 70 | 1,861 | 3.07% |
-| `otpx_v2_joint` (`mlp12`, frozen) | Exact raw | 95.29% | 84.00% | 0.125% | 78 | 5 | 89.34% |
-| `otpx_v2_joint` (`mlp12`, frozen) | Normalized | 99.72% | 87.90% | 0.125% | 0 | 5 | 93.49% |
+| `otpx_v2_joint` (`mlp12`, frozen) | Exact raw | 95.33% | 83.75% | 0.125% | 77 | 5 | 89.36% |
+| `otpx_v2_joint` (`mlp12`, frozen) | Normalized | 99.72% | 87.60% | 0.125% | 0 | 5 | 93.47% |
 
-The model normalizes separators in grouped codes. This accounts for all 78 exact-match errors.
+The model normalizes separators in grouped codes. This accounts for all 77 exact-match errors.
 The normalized evaluation counts 0 wrong codes and 5 false positives.
 We compared candidate models on this split during development. Treat the results as regression checks.
 
@@ -101,9 +101,9 @@ Reading 16,384 bytes more than doubles normalized recall compared to 4,096 bytes
 
 | Fetch window | Exact recall | Normalized recall | FPR | Normalized precision at 2% prior |
 | --- | ---: | ---: | ---: | ---: |
-| 4,096 bytes | 33.50% (670/2,000) | 35.40% (708/2,000) | 0.025% | 96.66% |
-| 16,384 bytes | 76.55% (1,531/2,000) | 80.20% (1,604/2,000) | 0.075% | 95.62% |
-| Full body | 84.00% (1,680/2,000) | 87.90% (1,758/2,000) | 0.125% | 93.49% |
+| 4,096 bytes | 33.65% (673/2,000) | 35.55% (711/2,000) | 0.025% | 96.67% |
+| 16,384 bytes | 76.35% (1,527/2,000) | 79.95% (1,599/2,000) | 0.100% | 94.23% |
+| Full body | 83.75% (1,675/2,000) | 87.60% (1,752/2,000) | 0.125% | 93.47% |
 
 ### Read-only 5-fold domain-disjoint CV on private labeled mail
 
@@ -113,10 +113,10 @@ The comparison uses the same sender groups across models.
 
 | Model and training mix | TP | Wrong code | Neg FP | FN | Precision | Recall | FPR | Precision at 2% prior |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `linear` without `OTPBench train` | 152 | 0 | 0 | 18 | 100.00% | 89.41% | 0.0000% | 100.00% |
+| `linear` without `OTPBench train` | 153 | 0 | 0 | 17 | 100.00% | 90.00% | 0.0000% | 100.00% |
 | `linear` with `OTPBench train` | 149 | 0 | 0 | 21 | 100.00% | 87.65% | 0.0000% | 100.00% |
-| `gbdt32` with `OTPBench train` | 150 | 0 | 0 | 20 | 100.00% | 88.24% | 0.0000% | 100.00% |
-| `mlp12` with `OTPBench train` (frozen) | 160 | 0 | 0 | 10 | 100.00% | 94.12% | 0.0000% | 100.00% |
+| `gbdt32` with `OTPBench train` | 145 | 0 | 1 | 25 | 99.31% | 85.29% | 0.0174% | 99.01% |
+| `mlp12` with `OTPBench train` (frozen) | 161 | 0 | 0 | 9 | 100.00% | 94.71% | 0.0000% | 100.00% |
 
 ## Commands
 

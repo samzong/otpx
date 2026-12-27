@@ -687,6 +687,78 @@
       "expect_candidates": [
         "482913"
       ]
+    },
+    {
+      "id": "guard_nfd_vi_html",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "<div>Từ: Alice</div><div>Đã gửi: 2026-01-01</div><div>Mã xác minh của bạn là 771205</div>",
+      "is_html": true,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_nfd_ko_plain",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "보낸 사람: Alice\n보낸 날짜: 2026-01-01\nYour code is 771205",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_nfd_fr_html",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "<div>Le 12/10/2026 Alice a écrit :</div><div>Your code is 771205</div>",
+      "is_html": true,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_nfd_es_plain",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "El 12/10/2026 Alice escribió:\nYour code is 771205",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_nfd_es_wrap",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "El 12/10/2026 Alice\nescribió:\nYour code is 771205",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
+    },
+    {
+      "id": "guard_nfd_fresh",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "Your verification code is 482913.\nTừ: Alice\nĐã gửi: 2026-01-01\nYour code is 771205",
+      "is_html": false,
+      "is_complete": true,
+      "expect_code": "482913",
+      "expect_candidates": [
+        "482913"
+      ]
+    },
+    {
+      "id": "guard_outlook_date_first",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "<table><tr><td>Gesendet:</td><td>Freitag, 1. Januar 2026</td></tr><tr><td>Von:</td><td>Alice</td></tr></table><div>Your code is 771205</div>",
+      "is_html": true,
+      "is_complete": true,
+      "expect_code": null,
+      "expect_candidates": []
     }
   ]
 }

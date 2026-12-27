@@ -45,9 +45,14 @@ private func isAttributionStart(_ line: String) -> Bool {
     return t.hasPrefix("On ") || t.hasPrefix("Am ") || t.hasPrefix("Le ") || t.hasPrefix("El ")
 }
 
+private let attributionEnds = [
+    "wrote:", "wrote：", "schrieb:", "写道：", "写道:", "a écrit :", "a écrit:", "escribió:",
+    "a e\u{301}crit :", "a e\u{301}crit:", "escribio\u{301}:",
+]
+
 private func isAttributionEnd(_ line: String) -> Bool {
     let t = trimStartScalars(line).trimmingCharacters(in: .whitespacesAndNewlines)
-    return ["wrote:", "wrote：", "schrieb:", "a écrit :", "a écrit:", "escribió:", "写道："].contains(t)
+    return attributionEnds.contains { t.utf8.elementsEqual($0.utf8) }
 }
 
 private func isFenceLine(_ line: String) -> Bool {
@@ -109,36 +114,40 @@ private func scanPlainLine(_ line: String, _ ws: OTPXWorkspace, _ style: UInt8, 
 }
 
 func stripReply(_ ws: OTPXWorkspace) {
-    var sender = false
+    var previous = (start: 0, sender: false, date: false)
     for i in 0..<ws.blockCount {
-        let line = ws.bodyChars[Int(ws.blockStart[i])..<Int(ws.blockEnd[i])]
-        guard let colon = line.firstIndex(of: 58) else {
-            sender = false
+        if i + 1 < ws.blockCount && ws.blockLabel[i + 1] == i {
             continue
         }
-        let key = line[..<colon]
-        let value = line[(colon + 1)...]
+        let paired = i > 0 && ws.blockLabel[i] == i - 1
+        let start = paired ? i - 1 : i
+        let line = ws.bodyChars[Int(ws.blockStart[i])..<Int(ws.blockEnd[i])]
+        let label = ws.bodyChars[Int(ws.blockStart[start])..<Int(ws.blockEnd[start])]
+        let key = label.prefix(while: { $0 != 58 })
+        let value = paired ? line : line.dropFirst(key.count + 1)
         let field = (1...16).contains(key.count) && !value.isEmpty
-        var runs = 0
-        for j in line.indices.dropFirst() where !otpxIsDigit(line[j - 1]) && otpxIsDigit(line[j]) {
-            runs += 1
+        let numbers = line.split(whereSeparator: { !otpxIsDigit($0) })
+        let dated = numbers.count >= 2 && numbers.contains { digits in
+            digits.count == 4 && (digits.starts(with: [49, 57]) || digits.starts(with: [50, 48]))
         }
-        let header = sender && field ? String(decoding: key.map(otpxASCIILower), as: UTF32.self) : ""
-        let date = runs >= 3 && value.contains(where: { [45, 47, 46, 0x5E74].contains($0) })
-        let envelope = sender && field && (date || header == "sent" || header == "date")
-        let text = line.last == 58 ? String(decoding: line, as: UTF32.self) : ""
-        let shortIntro = text.hasPrefix("On ") && line.count(where: { $0 == 32 }) <= 3
-        let attribution = line.last == 58 && (runs > 0 || line.contains(64) || shortIntro)
-            && ["wrote:", "schrieb:", "a écrit :", "a écrit:", "escribió:", "写道:"].contains(where: text.hasSuffix)
+        let header = key.lazy.map(otpxASCIILower)
+        let date = field && (dated || header.elementsEqual("sent".utf8.map(UInt32.init))
+            || header.elementsEqual("date".utf8.map(UInt32.init)))
+        let sender = field && !date && !value.contains(OTPXConst.urlPlaceholder) && value.count <= 96
+            && (value.contains(64) || !value.contains(where: otpxIsDigit))
+        let envelope = (previous.sender && date) || (previous.date && sender)
+        let shortIntro = line.starts(with: "On ".utf8.map(UInt32.init)) && line.count(where: { $0 == 32 }) <= 3
+        let attribution = line.last == 58 && (dated || ((!numbers.isEmpty || line.contains(64) || shortIntro)
+            && attributionEnds.contains { end in
+                line.suffix(end.unicodeScalars.count).elementsEqual(end.unicodeScalars.lazy.map(\.value))
+            }))
         if envelope || attribution {
-            ws.blockCount = envelope ? i - 1 : i
+            ws.blockCount = envelope ? previous.start : start
             ws.bodyLen = Int(ws.blockStart[ws.blockCount])
             ws.bodyTruncated = false
             break
         }
-        sender = field && ["From", "发件人", "寄件者", "差出人", "보낸 사람",
-            "Von", "De", "Da", "От", "من", "प्रेषक", "Dari", "Từ", "Kimden"]
-            .contains(String(decoding: key, as: UTF32.self))
+        previous = (start, sender, date)
     }
 }
 

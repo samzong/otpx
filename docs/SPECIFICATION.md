@@ -27,7 +27,8 @@ Candidate generation (`crates/otpx-core/src/candidates.rs`) extracts 4 to 8 digi
 It also extracts 5 to 8 character uppercase alphanumeric codes and mixed-case alphabetic codes.
 It preserves leading zeros and original letter case, strips hyphen or space separators on grouped digits, and drops boundary tokens when `is_complete` is false.
 Reply prefixes suppress subject candidates. The scanner keeps fresh body text before a quoted message.
-It checks normalized HTML and plain-text blocks for adjacent sender and date fields or a dated attribution ending in a colon.
+It checks adjacent sender and date fields in either order, including label and value cells in the same row. It also recognizes dated attributions ending in a colon.
+Both scanners compare Unicode scalars against the composed and decomposed forms of supported reply markers.
 It accepts spaces around a dash between equal digit groups. A slash or vertical bar suppresses both halves.
 The HTML scanner treats `&ensp;`, `&emsp;`, and `&thinsp;` as spaces.
 
@@ -113,7 +114,7 @@ Both `ModelView::parse` in Rust and `OTPXModel` in Swift reject invalid magic by
 | `18..20` | 2 B | `u16` | `max_depth` | `0` (`3` for `gbdt32`) |
 | `20..24` | 4 B | `f32` | `hash_scale` | Quantization scale `max_abs / 127.0` |
 | `24..28` | 4 B | `f32` | `base_score` | `0.0` |
-| `28..32` | 4 B | `f32` | `null_logit` | `-0.82925` |
+| `28..32` | 4 B | `f32` | `null_logit` | `-1.22227` |
 | `32..36` | 4 B | `f32` | `prob_threshold` | `0.900` |
 | `36..40` | 4 B | `f32` | `margin_threshold` | `2.000` |
 | `40..42` | 2 B | `u16` | `bloom_bytes` | `512` |

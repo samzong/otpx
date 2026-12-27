@@ -148,7 +148,7 @@ def fit_listwise_linear(store: DocStore, doc_indices: np.ndarray, c_idx: np.ndar
 
 def fit_listwise_mlp12(store: DocStore, doc_indices: np.ndarray, c_idx: np.ndarray, X_cand: np.ndarray, l2: float = 4.0, seed: int = 42):
     X, starts, doc_ids, wts, pos_rows, pos_doc_mask, is_neg_arr = prepare_listwise_packed(
-        store, doc_indices, c_idx, X_cand, real_positive=16.0, real_negative=6.0
+        store, doc_indices, c_idx, X_cand, real_positive=24.0, real_negative=6.0
     )
     inv_w = 1.0 / max(1.0, float(np.sum(wts)))
     rng = np.random.default_rng(seed)
