@@ -9,6 +9,7 @@ final class OTPXWorkspace {
     var blockStart = [UInt16](repeating: 0, count: OTPXConst.maxBlocks)
     var blockEnd = [UInt16](repeating: 0, count: OTPXConst.maxBlocks)
     var blockNonWS = [UInt16](repeating: 0, count: OTPXConst.maxBlocks)
+    var blockLabel = [Int](repeating: -1, count: OTPXConst.maxBlocks)
     var blockCount = 0
     var bodyMask = [UInt8](repeating: 0, count: OTPXConst.maxTextChars / 8)
 
@@ -32,6 +33,9 @@ struct StackFrame {
     var isBlock: Bool = false
     var codeTag: UInt8 = 0
     var codeStart: UInt16 = 0
+    var firstBlock = 0
+    var column = 0
+    var headers: [Int] = []
 }
 
 let senderRoles: Set<String> = [
@@ -228,7 +232,7 @@ func decodeEntity(_ raw: ArraySlice<UInt8>) -> UInt32? {
     }
     let name = String(decoding: raw.map { ($0 >= 65 && $0 <= 90) ? ($0 + 32) : $0 }, as: UTF8.self)
     switch name {
-    case "nbsp": return 0x20
+    case "nbsp", "ensp", "emsp", "thinsp": return 0x20
     case "amp": return 0x26
     case "lt": return 0x3C
     case "gt": return 0x3E

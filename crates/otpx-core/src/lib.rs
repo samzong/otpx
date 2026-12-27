@@ -36,6 +36,7 @@ pub struct Workspace {
     pub block_start: [u16; MAX_BLOCKS],
     pub block_end: [u16; MAX_BLOCKS],
     pub block_non_ws: [u16; MAX_BLOCKS],
+    pub block_label: [u16; MAX_BLOCKS],
     pub block_count: usize,
     pub body_mask: [u8; MASK_BYTES],
 
@@ -70,6 +71,7 @@ impl Workspace {
             block_start: [0; MAX_BLOCKS],
             block_end: [0; MAX_BLOCKS],
             block_non_ws: [0; MAX_BLOCKS],
+            block_label: [0; MAX_BLOCKS],
             block_count: 0,
             body_mask: [0; MASK_BYTES],
 

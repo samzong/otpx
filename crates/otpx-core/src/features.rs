@@ -434,9 +434,22 @@ pub fn for_each_candidate_hash<F: FnMut(u8, u32, f32)>(
         return;
     }
     let mut buf = [0u32; MAX_CHAN_BUF];
+    let candidate = &ws.candidates[cand_idx];
+    let label = ws.block_label[candidate.block_id as usize];
     for ch in [CH_SUBJECT, CH_LEFT, CH_RIGHT, CH_SURROUND_BLOCKS, CH_IN_BLOCK] {
         let raw_len = match ch {
             CH_SUBJECT => fill_subject_channel(ws, cand_idx, &mut buf),
+            CH_LEFT if candidate.seen_in_body && label > 0 => {
+                let index = label as usize - 1;
+                let end = ws.block_end[index] as usize;
+                let start = (ws.block_start[index] as usize).max(end.saturating_sub(LEFT_WIN));
+                for i in start..end {
+                    buf[i - start] = norm_ctx_scalar(ws.body_chars[i]);
+                }
+                buf[end - start] = PLACEHOLDER_SCALAR;
+                end - start + 1
+            }
+            CH_RIGHT | CH_SURROUND_BLOCKS if candidate.seen_in_body && label > 0 => 0,
             CH_LEFT => fill_left_channel(ws, cand_idx, &mut buf),
             CH_RIGHT => fill_right_channel(ws, cand_idx, &mut buf),
             CH_SURROUND_BLOCKS => fill_surround_blocks_channel(ws, cand_idx, &mut buf),

@@ -11,6 +11,9 @@ pub(crate) struct StackFrame {
     pub(crate) is_block: bool,
     pub(crate) code_tag: u8,
     pub(crate) code_start: u16,
+    pub(crate) first_block: usize,
+    pub(crate) column: usize,
+    pub(crate) headers: [u16; 16],
 }
 
 impl StackFrame {
@@ -21,6 +24,9 @@ impl StackFrame {
         is_block: false,
         code_tag: CODE_TAG_NONE,
         code_start: 0,
+        first_block: 0,
+        column: 0,
+        headers: [0; 16],
     };
 }
 
@@ -141,7 +147,7 @@ pub(crate) fn decode_entity(raw: &[u8]) -> Option<(char, bool)> {
             return Some((c, true));
         }
     }
-    if eq_ignore_ascii_case(raw, b"nbsp") {
+    if [b"nbsp".as_slice(), b"ensp", b"emsp", b"thinsp"].iter().any(|s| raw.eq_ignore_ascii_case(s)) {
         Some((' ', true))
     } else if eq_ignore_ascii_case(raw, b"amp") {
         Some(('&', true))

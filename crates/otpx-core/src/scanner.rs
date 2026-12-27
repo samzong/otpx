@@ -168,6 +168,7 @@ fn open_block(ws: &mut Workspace, current_block: &mut u16, block_open: &mut bool
         ws.block_start[bi] = ws.body_len as u16;
         ws.block_end[bi] = ws.body_len as u16;
         ws.block_non_ws[bi] = 0;
+        ws.block_label[bi] = 0;
         *current_block = bi as u16;
         ws.block_count += 1;
         *block_open = true;
@@ -273,11 +274,38 @@ fn scan_text_bytes(bytes: &[u8], ws: &mut Workspace, style: u8, current_block: &
     }
 }
 
+fn bind_cell(ws: &mut Workspace, stack: &mut [StackFrame], cell: usize, header: bool) {
+    if cell == 0 || stack[cell - 1].tag_hash != tag_hash_lower(b"tr") {
+        return;
+    }
+    let row = cell - 1;
+    let column = stack[row].column;
+    stack[row].column += 1;
+    let first = stack[cell].first_block;
+    let table = stack[..row].iter()
+        .rposition(|f| f.tag_hash == tag_hash_lower(b"table"))
+        .unwrap_or(MAX_STACK);
+    if column >= stack[table].headers.len() {
+        return;
+    }
+    let single = first + 1 == ws.block_count;
+    if header {
+        stack[table].headers[column] = if single { first as u16 + 1 } else { 0 };
+    } else if single {
+        let label = stack[table].headers[column];
+        ws.block_label[first] = if label == 0 && column == 1 && first == stack[row].first_block + 1 {
+            first as u16
+        } else {
+            label
+        };
+    }
+}
+
 pub fn scan_html(input: &str, ws: &mut Workspace) {
     let bytes = input.as_bytes();
     let n = bytes.len();
     let mut i = 0;
-    let mut stack = [StackFrame::EMPTY; MAX_STACK];
+    let mut stack = [StackFrame::EMPTY; MAX_STACK + 1];
     let mut sp: usize = 0;
     let mut overflow_depth: usize = 0;
     let mut overflow_hidden: usize = 0;
@@ -439,6 +467,9 @@ pub fn scan_html(input: &str, ws: &mut Workspace) {
                 if stack[k].is_block {
                     emit_block_break(ws, &mut current_block, &mut block_open);
                 }
+                if matches!(name, b"td" | b"th") {
+                    bind_cell(ws, &mut stack, k, name == b"th");
+                }
                 sp = k;
             } else if is_block_tag(name) {
                 emit_block_break(ws, &mut current_block, &mut block_open);
@@ -508,6 +539,8 @@ pub fn scan_html(input: &str, ws: &mut Workspace) {
                 is_block: is_blk,
                 code_tag,
                 code_start: ws.body_len as u16,
+                first_block: ws.block_count,
+                ..StackFrame::EMPTY
             };
             sp += 1;
         } else {

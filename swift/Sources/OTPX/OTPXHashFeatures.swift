@@ -90,6 +90,21 @@ extension OTPXExtractor {
 
     func fillChannel(_ ch: UInt8, ws: OTPXWorkspace, cand: SwiftCandidate, buf: inout [UInt32]) -> Int {
         var len = 0
+        if cand.seenInBody && ws.blockLabel[cand.blockID] >= 0 {
+            let index = ws.blockLabel[cand.blockID]
+            if ch == OTPXConst.chRight || ch == OTPXConst.chSurroundBlocks {
+                return 0
+            }
+            if ch == OTPXConst.chLeft {
+                let end = Int(ws.blockEnd[index])
+                let start = max(Int(ws.blockStart[index]), end - OTPXConst.leftWin)
+                for i in start..<end {
+                    buf[i - start] = normCtxScalar(ws.bodyChars[i])
+                }
+                buf[end - start] = OTPXConst.placeholderScalar
+                return finalizeChanBuf(ch, &buf, end - start + 1)
+            }
+        }
         switch ch {
         case OTPXConst.chSubject:
             var i = 0

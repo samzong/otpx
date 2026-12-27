@@ -7,6 +7,7 @@ func openBlock(_ ws: OTPXWorkspace, _ curBlock: inout UInt16, _ blockOpen: inout
         ws.blockStart[bi] = UInt16(ws.bodyLen)
         ws.blockEnd[bi] = UInt16(ws.bodyLen)
         ws.blockNonWS[bi] = 0
+        ws.blockLabel[bi] = -1
         curBlock = UInt16(bi)
         ws.blockCount += 1
         blockOpen = true
@@ -148,11 +149,36 @@ func findSubBytes(_ hay: [UInt8], from: Int, needle: [UInt8]) -> Int? {
     return nil
 }
 
+private func bindCell(_ ws: OTPXWorkspace, _ stack: inout [StackFrame], _ cell: Int, header: Bool) {
+    guard cell > 0, stack[cell - 1].tagHash == tagHashLower(Array("tr".utf8)[...]) else { return }
+    let row = cell - 1
+    let column = stack[row].column
+    stack[row].column += 1
+    guard column < 16 else { return }
+    let first = stack[cell].firstBlock
+    let tableHash = tagHashLower(Array("table".utf8)[...])
+    let table = stack[..<row].lastIndex(where: { $0.tagHash == tableHash }) ?? OTPXConst.maxStack
+    let single = first + 1 == ws.blockCount
+    if header {
+        if stack[table].headers.isEmpty {
+            stack[table].headers = Array(repeating: -1, count: 16)
+        }
+        stack[table].headers[column] = single ? first : -1
+    } else if single {
+        let label = stack[table].headers.isEmpty ? -1 : stack[table].headers[column]
+        if label < 0 && column == 1 && first == stack[row].firstBlock + 1 {
+            ws.blockLabel[first] = first - 1
+        } else {
+            ws.blockLabel[first] = label
+        }
+    }
+}
+
 func otpxScanHTML(_ input: String, _ ws: OTPXWorkspace) {
     let bytes = Array(input.utf8)
     let n = bytes.count
     var i = 0
-    var stack = [StackFrame](repeating: StackFrame(), count: OTPXConst.maxStack)
+    var stack = [StackFrame](repeating: StackFrame(), count: OTPXConst.maxStack + 1)
     var sp = 0
     var overflowDepth = 0
     var overflowHidden = 0
@@ -288,6 +314,9 @@ func otpxScanHTML(_ input: String, _ ws: OTPXWorkspace) {
                     mm -= 1
                 }
                 if stack[m].isBlock { emitBlockBreak(ws, &curBlock, &blockOpen) }
+                if nameStr == "td" || nameStr == "th" {
+                    bindCell(ws, &stack, m, header: nameStr == "th")
+                }
                 sp = m
             } else if blockTags.contains(nameStr) {
                 emitBlockBreak(ws, &curBlock, &blockOpen)
@@ -343,7 +372,8 @@ func otpxScanHTML(_ input: String, _ ws: OTPXWorkspace) {
                 hidden: frameHidden,
                 isBlock: isBlk,
                 codeTag: codeTag,
-                codeStart: UInt16(ws.bodyLen)
+                codeStart: UInt16(ws.bodyLen),
+                firstBlock: ws.blockCount
             )
             sp += 1
         } else {
