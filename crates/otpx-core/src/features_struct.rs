@@ -212,13 +212,18 @@ fn has_adjacent_amount_unit_time(chars: &[char], start: usize, end: usize) -> bo
         r += 1;
     }
     if r < chars.len() {
-        let right = &chars[r..(r + 6).min(chars.len())];
+        let right = &chars[r..];
         const UNITS: &[&str] = &[
             "px", "em", "pt", "ms", "kb", "mb", "gb", "utc", "gmt", "usd", "eur", "gbp", "jpy",
             "cny", "rmb", "am", "pm", "hr", "hrs", "min", "mins", "sec", "days", "years",
+            "second", "seconds", "minute", "minutes", "hour", "hours", "day", "week", "weeks",
+            "秒", "分钟", "分鐘", "分", "小时", "小時", "時間", "天", "周", "초", "분", "시간",
+            "sekunde", "sekunden", "minuten", "seconde", "secondes", "segundo", "segundos",
+            "minuto", "minutos", "secondi", "minuti", "секунд", "минут", "ثانية", "دقيقة",
+            "सेकंड", "मिनट", "detik", "menit", "giây", "phút", "saniye", "dakika",
         ];
         for &u in UNITS {
-            let ulen = u.len();
+            let ulen = u.chars().count();
             if right.len() >= ulen && slice_contains_pat(&right[..ulen], u) {
                 if right.len() == ulen || !is_ascii_alpha(right[ulen]) {
                     return true;

@@ -83,7 +83,12 @@ let passcodePat: [UInt32] = "passcode".unicodeScalars.map { otpxASCIILower($0.va
 
 let unitPats: [[UInt32]] = [
     "px", "em", "pt", "ms", "kb", "mb", "gb", "utc", "gmt", "usd", "eur", "gbp", "jpy",
-    "cny", "rmb", "am", "pm", "hr", "hrs", "min", "mins", "sec", "days", "years"
+    "cny", "rmb", "am", "pm", "hr", "hrs", "min", "mins", "sec", "days", "years",
+    "second", "seconds", "minute", "minutes", "hour", "hours", "day", "week", "weeks",
+    "秒", "分钟", "分鐘", "分", "小时", "小時", "時間", "天", "周", "초", "분", "시간",
+    "sekunde", "sekunden", "minuten", "seconde", "secondes", "segundo", "segundos",
+    "minuto", "minutos", "secondi", "minuti", "секунд", "минут", "ثانية", "دقيقة",
+    "सेकंड", "मिनट", "detik", "menit", "giây", "phút", "saniye", "dakika"
 ].map { $0.unicodeScalars.map { otpxASCIILower($0.value) } }
 
 func sliceContainsPat(_ chars: [UInt32], _ s: Int, _ e: Int, _ pat: [UInt32]) -> Bool {
@@ -123,11 +128,10 @@ func hasAdjacentAmountUnitTime(_ chars: [UInt32], _ n: Int, _ start: Int, _ end:
     var r = end
     while r < n && chars[r] == 0x20 { r += 1 }
     if r < n {
-        let rEnd = min(n, r + 6)
         for u in unitPats {
             let ulen = u.count
-            if r + ulen <= rEnd && sliceContainsPat(chars, r, r + ulen, u) {
-                if r + ulen == rEnd || !otpxIsAlpha(chars[r + ulen]) {
+            if r + ulen <= n && sliceContainsPat(chars, r, r + ulen, u) {
+                if r + ulen == n || !otpxIsAlpha(chars[r + ulen]) {
                     return true
                 }
             }

@@ -557,6 +557,45 @@
       "expect_candidates": [
         "482913"
       ]
+    },
+    {
+      "id": "guard_kv",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "<table><tr><td>Request ID</td><td>77120534</td></tr><tr><td>Verification code</td><td>482913</td></tr></table>",
+      "is_html": true,
+      "is_complete": true,
+      "expect_code": "482913",
+      "expect_candidates": [
+        "77120534",
+        "482913"
+      ]
+    },
+    {
+      "id": "guard_columns",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "<table><tr><th>Request ID</th><th>Verification code</th></tr><tr><td>77120534</td><td>482913</td></tr></table>",
+      "is_html": true,
+      "is_complete": true,
+      "expect_code": "482913",
+      "expect_candidates": [
+        "77120534",
+        "482913"
+      ]
+    },
+    {
+      "id": "guard_fragment_columns",
+      "subject": "Your verification code",
+      "from": "security@nova.example",
+      "body": "<tr><th>Request ID</th><th>Verification code</th></tr><tr><td>77120534</td><td>482913</td></tr>",
+      "is_html": true,
+      "is_complete": true,
+      "expect_code": "482913",
+      "expect_candidates": [
+        "77120534",
+        "482913"
+      ]
     }
   ]
 }
