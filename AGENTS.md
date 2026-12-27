@@ -1,7 +1,7 @@
 # OTPX Agent and Maintainer Guide
 
 `otpx` is an embedded one-time password span ranker for email `Subject`, `From`, and raw MIME text parts.
-`crates/otpx-core` is the reference implementation in `#![no_std]` Rust, mirrored bit for bit in Swift 6 and WebAssembly.
+The Swift 6 package calls the same `#![no_std]` Rust core as the native library.
 When candidate evidence is weak, ambiguous, or truncated at a fetch boundary, `otpx` abstains and returns `nil`.
 
 Read `docs/SPECIFICATION.md` for the 56-feature layout, C FFI contract, and Version 2 binary format.
@@ -12,16 +12,16 @@ Read `bench/README.md` for the `OTPBench` 30-language corpus and upstream licens
 
 Every code, feature, or model change must keep four hard production budgets.
 If a change breaks any budget below, do not merge or release it.
-Update Rust and Swift together whenever runtime logic changes:
+Rebuild the Apple package whenever runtime logic, the C interface, or the model changes.
 
 - Keep `artifacts/otpx.bin` under 50 KB (`36,132` bytes in the current `mlp12` release).
-- Keep release `p99` latency below 100 microseconds in both Rust and pure Swift 6.
-- Keep zero external runtime dependencies (`#![no_std]` in `crates/otpx-core`, Foundation only in `swift/Sources/OTPX`).
-- Keep bit-exact output and score parity across Rust, Swift 6, and WebAssembly on `tests/golden_vectors.json`.
+- Keep release `p99` latency below 100 microseconds in Rust and Swift 6.
+- Keep zero external runtime dependencies. Swift links the bundled Rust static library and uses Foundation.
+- Keep bit-exact output and score parity between Rust and Swift on `tests/golden_vectors.json`.
 
-Lockstep runtime pairs map across `crates/otpx-core/src/` and `swift/Sources/OTPX/`.
-HTML and plain-text scanning live in `scanner*.rs` and `OTPXScanner*.swift`.
-Masking, candidates, features, and scoring live in `mask*.rs`, `candidates.rs`, `features*.rs`, `model.rs`, and their `OTPX*.swift` counterparts.
+Keep scanning, masking, candidate generation, features, and scoring in `crates/otpx-core/src/`.
+Keep `swift/include/COTPX.h` in sync with the Swift entry points in `ffi.rs`.
+Commit the rebuilt `swift/COTPX.xcframework.zip` with the source changes.
 If you change `NUM_DENSE`, update `features.rs`, `OTPXCore.swift`, and `python/train_ffi.py` in the same commit.
 
 ## Architecture boundary against bad-case patching
@@ -46,9 +46,9 @@ Commercial HTML emails carry third-party copyright and hidden personal identifie
 - Keep `bench/data/*.jsonl` out of Git because `bench/scripts/build_dataset.py` rebuilds them deterministically from seed `2026`.
 
 External pull requests test parser, feature, and template changes on open data only (`python/generate_synthetic.py` plus `OTPBench`).
-Do not commit `artifacts/otpx.bin` or `swift/Sources/OTPX/OTPXWeights.swift` trained on small or unshared private JSONL files.
+Do not commit a model or Apple archive trained on small or unshared private JSONL files.
 Small private sets distort adaptive sample weights in `python/train_hash.py` and threshold calibration in `python/train_eval.py`.
-The maintainer mints canonical `artifacts/otpx.bin` and `OTPXWeights.swift` releases after unseen-domain cross-validation on the holdout vault.
+The maintainer builds the release model and Apple archive after unseen-domain cross-validation on the holdout vault.
 
 ## Maintainer cold-start runbook
 
@@ -71,17 +71,18 @@ Rebuild `bench/data/*.jsonl` and run `bench/scripts/validate_dataset.py` to make
 
 ## Verification gate
 
-Run these commands from the repository root on a host with Rust (`wasm32-unknown-unknown`), Xcode Swift 6, Node.js 22.18+, and `uv`.
-If `xcode-select` points to CommandLineTools on macOS, prefix `swift test` with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
-Every runtime change must pass all seven commands below with exit code `0`.
-If you retrain weights, regenerate `contracts/rust_reference.json` with `dump-golden` before you run the WebAssembly and Swift parity tests:
+Run these commands from the repository root with Rust, Xcode Swift 6, and `uv`.
+Install the Apple targets listed in `docs/TRAINING.md` first.
+If `xcode-select` points to CommandLineTools, run `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
+Every runtime change must pass all commands below with exit code `0`.
+If you retrain weights, regenerate `contracts/rust_reference.json` with `dump-golden` before the Swift tests.
 
 ```bash
 cargo check -p otpx-core --no-default-features --release
 cargo build --release --workspace
-cargo build -p otpx-wasm --target wasm32-unknown-unknown --release
+bash swift/build-xcframework.sh
 ./target/release/otpx-cli check-golden tests/golden_vectors.json
-node ts/verify_wasm.mjs target/wasm32-unknown-unknown/release/otpx_wasm.wasm tests/golden_vectors.json contracts/rust_reference.json
+git diff --exit-code -- swift/COTPX.xcframework.zip
 swift test -c release
 ./target/release/otpx-cli bench 20000
 ```

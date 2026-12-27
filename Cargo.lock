@@ -12,10 +12,3 @@ dependencies = [
 [[package]]
 name = "otpx-core"
 version = "0.1.0"
-
-[[package]]
-name = "otpx-wasm"
-version = "0.1.0"
-dependencies = [
- "otpx-core",
-]

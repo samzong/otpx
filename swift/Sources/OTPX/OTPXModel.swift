@@ -1,39 +1,5 @@
 import Foundation
 
-struct SwiftCandidate {
-    var bytes: [UInt8]
-    var kind: UInt8
-    var seenInSubject: Bool = false
-    var seenInBody: Bool = false
-    var subjStart: Int = 0
-    var subjEnd: Int = 0
-    var bodyStart: Int = 0
-    var bodyEnd: Int = 0
-    var bestStyle: UInt8 = 0
-    var soleBlock: Bool = false
-    var soleLine: Bool = false
-    var blockID: Int = 0
-    var occurrenceCount: Int = 1
-    var precededByGDash: Bool = false
-    var precededByHash: Bool = false
-    var isTitleCase: Bool = false
-
-    func salienceScore() -> Int {
-        if (bestStyle & OTPXConst.flagCodeDump) != 0 { return 0 }
-        var s = 0
-        if soleBlock { s += 4 }
-        if soleLine { s += 2 }
-        if (bestStyle & OTPXConst.flagXLargeFont) != 0 { s += 3 }
-        else if (bestStyle & OTPXConst.flagLargeFont) != 0 { s += 2 }
-        if (bestStyle & OTPXConst.flagHeading) != 0 { s += 2 }
-        if (bestStyle & OTPXConst.flagLetterSpace) != 0 { s += 2 }
-        if (bestStyle & OTPXConst.flagBold) != 0 { s += 1 }
-        if (bestStyle & OTPXConst.flagMono) != 0 { s += 1 }
-        if (bestStyle & OTPXConst.flagLink) != 0 { s = max(0, s - 2) }
-        return s
-    }
-}
-
 public struct OTPXModel: Sendable {
     public let modelKind: UInt8
     public let hashBuckets: UInt32
@@ -129,59 +95,5 @@ public struct OTPXModel: Sendable {
     @inline(__always)
     static func readF32(_ b: [UInt8], _ off: Int) -> Float {
         Float(bitPattern: readU32(b, off))
-    }
-
-    func hashWeight(_ bucket: Int) -> Float {
-        Float(Int8(bitPattern: bytes[hashWeightsOffset + bucket]))
-    }
-
-    func scoreFeatures(_ f: [Float]) -> Float {
-        switch modelKind {
-        case OTPXConst.modelLinear:
-            var s = baseScore
-            for i in 0..<OTPXConst.numDense {
-                s += Self.readF32(bytes, payloadOffset + i * 4) * f[i]
-            }
-            return s + Self.readF32(bytes, payloadOffset + OTPXConst.numDense * 4)
-        case OTPXConst.modelMLP12:
-            let w1Bytes = OTPXConst.mlpHidden * OTPXConst.numDense * 4
-            let b1Off = payloadOffset + w1Bytes
-            let w2Off = b1Off + OTPXConst.mlpHidden * 4
-            let b2Off = w2Off + OTPXConst.mlpHidden * 4
-            var out = baseScore + Self.readF32(bytes, b2Off)
-            for h in 0..<OTPXConst.mlpHidden {
-                var z = Self.readF32(bytes, b1Off + h * 4)
-                let row = h * OTPXConst.numDense
-                for i in 0..<OTPXConst.numDense {
-                    z += Self.readF32(bytes, payloadOffset + (row + i) * 4) * f[i]
-                }
-                if z > 0 {
-                    out += z * Self.readF32(bytes, w2Off + h * 4)
-                }
-            }
-            return out
-        case OTPXConst.modelGBDT:
-            let md = Int(maxDepth)
-            let internalCnt = (1 << md) - 1
-            let leafCnt = 1 << md
-            let stride = internalCnt * 6 + leafCnt * 4
-            var s = baseScore
-            for t in 0..<Int(numTrees) {
-                let base = payloadOffset + t * stride
-                var node = 0
-                for _ in 0..<md {
-                    let noff = base + node * 6
-                    let feat = Int(bytes[noff])
-                    let thr = Self.readF32(bytes, noff + 2)
-                    let val = feat < OTPXConst.numDense ? f[feat] : 0
-                    node = val <= thr ? (node * 2 + 1) : (node * 2 + 2)
-                }
-                let leafIdx = node - internalCnt
-                s += Self.readF32(bytes, base + internalCnt * 6 + leafIdx * 4)
-            }
-            return s
-        default:
-            return -.infinity
-        }
     }
 }

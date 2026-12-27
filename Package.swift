@@ -11,7 +11,8 @@ let package = Package(
         .library(name: "OTPX", targets: ["OTPX"])
     ],
     targets: [
-        .target(name: "OTPX", path: "swift/Sources/OTPX"),
+        .binaryTarget(name: "COTPX", path: "swift/COTPX.xcframework.zip"),
+        .target(name: "OTPX", dependencies: ["COTPX"], path: "swift/Sources/OTPX"),
         .testTarget(name: "OTPXTests", dependencies: ["OTPX"], path: "swift/Tests/OTPXTests")
     ]
 )
