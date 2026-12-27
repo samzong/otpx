@@ -23,9 +23,11 @@ Every document passes through this exact sequence during dataset construction in
 Stage 1 (`crates/otpx-core/src/scanner.rs`, `scanner_css.rs`, and `scanner_plain.rs`) parses raw HTML with a depth-64 tag stack (`MAX_STACK = 64`) instead of a full DOM.
 It drops non-body tags (`script`, `style`, `head`, `title`, `template`, `svg`, `xml`, `noscript`, `iframe`, `object`, `canvas`, and `math`).
 It also drops XML namespace subtrees (`o:*`, `v:*`, `w:*`, `m:*`, `xml:*`), while keeping `<o:p>` as a void tag.
-The scanner skips text below two pixels. A child can restore readable text with an explicit inline font size.
-For inline sizes, percentages and `em` use the inherited size. The scanner uses 16 pixels for `rem`.
-The scanner tracks classes that suppress text. It does not resolve readable font sizes from stylesheets.
+The scanner skips text below two pixels. A child can restore readable text with an inline size or a matching class from an earlier style block.
+It resolves `font-size` and numeric sizes in `font`. Percentages and `em` use the parent size. The scanner uses 16 pixels for `rem`.
+Only unconditional rules with simple ASCII class selectors can restore text. Class names must match exactly.
+`!important` wins first, then inline declarations, then the last matching rule in stylesheet order.
+The scanner stores up to 64 class rules, reserving the last 16 for suppression. On overflow it stops restoring text from classes.
 A larger font cannot reveal a suppressed subtree such as a hidden preheader or a quoted reply.
 It splits single-token `<code>` and `<pre>` elements (`FLAG_MONO`) from multi-line code, diff, JSON, and stack dumps (`FLAG_CODE_DUMP`).
 It folds bare `http://` and `https://` URLs to `U+E001`.

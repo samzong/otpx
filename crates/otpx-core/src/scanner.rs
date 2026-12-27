@@ -3,8 +3,8 @@ pub use crate::scanner_plain::{is_alnum_char, is_same_lower, scan_from_roles, sc
 use crate::normalize::{ascii_lower, is_inline_ws, normalize_scalar};
 use crate::Workspace;
 use crate::scanner_css::{
-    collect_hidden_css_classes, decode_entity, eq_ignore_ascii_case, is_block_tag, is_hidden_tag,
-    is_void_tag, is_xml_ns_tag, parse_tag_attrs, tag_hash_lower, trim_ascii, HiddenClass, StackFrame,
+    decode_entity, eq_ignore_ascii_case, is_block_tag, is_hidden_tag,
+    is_void_tag, is_xml_ns_tag, parse_tag_attrs, tag_hash_lower, trim_ascii, unconditional_css, ClassRules, StackFrame,
 };
 
 pub const MAX_TEXT_CHARS: usize = 6144;
@@ -12,7 +12,6 @@ pub const MAX_SUBJ_CHARS: usize = 256;
 pub const MAX_FROM_CHARS: usize = 128;
 pub const MAX_BLOCKS: usize = 512;
 pub const MAX_STACK: usize = 64;
-pub(crate) const MAX_HIDDEN_CLASSES: usize = 16;
 
 pub const URL_PLACEHOLDER: char = '\u{E001}';
 
@@ -313,9 +312,8 @@ pub fn scan_html(input: &str, ws: &mut Workspace) {
     let mut block_open = false;
     let mut hidden_tag_hash: Option<u32> = None;
     let mut hidden_tag_exit_on_body = false;
-    let mut style_start: Option<usize> = None;
-    let mut hidden_classes = [HiddenClass::default(); MAX_HIDDEN_CLASSES];
-    let mut hidden_class_count = 0usize;
+    let mut style_start = None;
+    let mut classes = ClassRules::new();
     let head_hash = tag_hash_lower(b"head");
     let body_hash = tag_hash_lower(b"body");
     let style_hash = tag_hash_lower(b"style");
@@ -407,24 +405,24 @@ pub fn scan_html(input: &str, ws: &mut Workspace) {
         if let Some(hh) = hidden_tag_hash {
             if is_close && th == hh {
                 if hh == style_hash || hh == head_hash {
-                    if let Some(ss) = style_start.take() {
-                        collect_hidden_css_classes(&bytes[ss..tag_open_pos], &mut hidden_classes, &mut hidden_class_count);
+                    if let Some((start, unconditional)) = style_start.take() {
+                        classes.collect(&bytes[start..tag_open_pos], unconditional);
                     }
                 }
                 hidden_tag_hash = None;
                 hidden_tag_exit_on_body = false;
                 continue;
             } else if hh == head_hash && !is_close && th == style_hash && !body_tag.ends_with(b"/") {
-                style_start = Some(i);
+                style_start = Some((i, unconditional_css(&body_tag[name_end..])));
                 continue;
             } else if hh == head_hash && is_close && th == style_hash {
-                if let Some(ss) = style_start.take() {
-                    collect_hidden_css_classes(&bytes[ss..tag_open_pos], &mut hidden_classes, &mut hidden_class_count);
+                if let Some((start, unconditional)) = style_start.take() {
+                    classes.collect(&bytes[start..tag_open_pos], unconditional);
                 }
                 continue;
             } else if hidden_tag_exit_on_body && !is_close && th == body_hash {
-                if let Some(ss) = style_start.take() {
-                    collect_hidden_css_classes(&bytes[ss..tag_open_pos], &mut hidden_classes, &mut hidden_class_count);
+                if let Some((start, unconditional)) = style_start.take() {
+                    classes.collect(&bytes[start..tag_open_pos], unconditional);
                 }
                 hidden_tag_hash = None;
                 hidden_tag_exit_on_body = false;
@@ -480,7 +478,7 @@ pub fn scan_html(input: &str, ws: &mut Workspace) {
                 hidden_tag_hash = Some(th);
                 hidden_tag_exit_on_body = th == head_hash || is_xml_ns_tag(name);
                 if th == style_hash {
-                    style_start = Some(i);
+                    style_start = Some((i, unconditional_css(&body_tag[name_end..])));
                 }
             }
             continue;
@@ -530,7 +528,7 @@ pub fn scan_html(input: &str, ws: &mut Workspace) {
             &mut flags,
             &mut frame_hidden,
             &mut font_px,
-            &hidden_classes[..hidden_class_count],
+            &classes,
         ) && !cur_hidden {
             break;
         }
